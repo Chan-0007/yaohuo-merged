@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.7
+// @version      4.15.8
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.7）
+ * 融合说明（4.15.8）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -38,7 +38,7 @@
  *   frame、DOMContentLoaded 后启动（主页面与 Kit 弹窗同文档均可用），
  *   回复 iframe 内不启动，不影响 Kit 不在回复 iframe 启动的既有回退；
  *   独立 try/catch 隔离，报错不影响 Kit/Next。
- * - GitHub 直接更新（v4.15.7 起）：updateURL/downloadURL 指向用户仓库
+ * - GitHub 直接更新（v4.15.8 起）：updateURL/downloadURL 指向用户仓库
  *   Chan-0007/yaohuo-merged 的 main 分支融合版文件，脚本管理器检查更新
  *   即拉取新版融合版；Kit 单源更新检查仍禁用，避免被单功能版覆盖。
  * - 设置入口是「⚙ 插件设置」按钮（无悬浮齿轮），原生页与楼中楼/弹框
@@ -181,7 +181,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.7';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.8';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -17275,7 +17275,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.7';
+  const VERSION = '4.15.8';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -29166,7 +29166,7 @@ default080.png|[耍帅]
 
   /* ================= 样式 ================= */
   const CSS = `
-  .yhemo-pane{position:absolute;inset:0;z-index:6;display:none;flex-direction:column;box-sizing:border-box;
+  .yhemo-pane{position:absolute;inset:0;z-index:9999;display:none;flex-direction:column;box-sizing:border-box;
     padding:8px 8px 6px;background:#fff;font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2329}
   .yhemo-pane.yhemo-on{display:flex}
   .yhemo-pane-top{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex:none}
@@ -29516,7 +29516,14 @@ default080.png|[耍帅]
     if (!row) return false;
 
     tabsRow = row;
+    // 楼中楼底部 sheet：标签行父级只是头部行，内容区(.ubb-emoji-body/自定义空态)
+    // 是头部的兄弟不在头部内。向上爬找同时含标签行与内容区的祖先作 panel，
+    // 否则覆盖层会挂进头部/键盘图标容器里被裁掉看不见（v4.15.8 实测修复）。
     panel = row.parentElement || row;
+    for (let up = panel, depth = 0; up && depth < 6; up = up.parentElement, depth++) {
+      if (up.querySelector && (up.querySelector('.ubb-emoji-body') || up.querySelector('.ubb-emoji-pane'))) { panel = up; break; }
+      if (up !== row.parentElement && /还没有自定义表情/.test(up.textContent || '')) { panel = up; break; }
+    }
     if (!panel) return false;
 
     // 列表容器：站点新版面板是 .ubb-emoji-body（标签行的兄弟），优先用它；
@@ -29533,7 +29540,11 @@ default080.png|[耍帅]
         const n = k.querySelectorAll('img').length;
         if (n > bestN) { bestN = n; best = k; }
       }
-      listEl = (bestN > 0 ? best : (tabsRow.nextElementSibling || row));
+      if (bestN > 0) listEl = best;
+      else {
+        const paneEl = panel.querySelector ? panel.querySelector('.ubb-emoji-pane') : null;
+        listEl = (paneEl && paneEl.parentElement) || panel;
+      }
     }
 
     // 面板从隐藏变显示的那一刻，刚才被点的那个按钮多半就是站点的表情开关，记下来备用
@@ -29922,16 +29933,21 @@ default080.png|[耍帅]
   }
 
   function mountPane() {
-    if (!listEl) return;
+    if (!pane) return;
+    // 挂到 panel(sheet) 本身并从标签行下方开始覆盖内容区+底部行，
+    // 不挂 listEl：楼中楼 listEl 可能是隐藏/零高/被 overflow 裁剪的容器。
+    const host = (panel && panel.isConnected && panel !== tabsRow) ? panel : listEl;
+    if (!host) return;
     try {
-      if (getComputedStyle(listEl).position === 'static') listEl.style.position = 'relative';
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     } catch (e) {}
-    if (pane && pane.parentElement !== listEl) listEl.appendChild(pane);
-    if (paneOn) {
-      // 站点若重建列表内容，把覆盖层重新挂回去并保持显示
-      if (!pane.isConnected || pane.parentElement !== listEl) listEl.appendChild(pane);
-      pane.classList.add('yhemo-on');
-    }
+    if (pane.parentElement !== host) host.appendChild(pane);
+    try {
+      const hr = host.getBoundingClientRect(), tr = tabsRow.getBoundingClientRect();
+      const top = Math.max(0, Math.round(tr.bottom - hr.top));
+      pane.style.top = top + 'px';
+    } catch (e) {}
+    if (paneOn) pane.classList.add('yhemo-on');
   }
 
   function inject() {
