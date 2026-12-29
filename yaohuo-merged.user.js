@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.9
+// @version      4.15.10
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.9）
+ * 融合说明（4.15.10）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -181,7 +181,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.9';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.10';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -17275,7 +17275,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.9';
+  const VERSION = '4.15.10';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -29389,6 +29389,10 @@ default080.png|[耍帅]
   let inactiveLook = null;  // 站点未选中标签的配色，用来在我们选中时压掉内置标签的选中色（互斥）
   let activeClasses = [];   // 选中标签独有的 class（若能识别），一并套到我们的标签上
   let overriddenPills = []; // 被临时压掉选中色的内置标签及其原内联样式，退出时还原
+  let studioMode = false;  // 楼中楼：Kit emoji studio 镜像面板（#yhn-emoji-studio）
+  let studioGridHidden = false;
+  function studioEl() { return document.getElementById('yhn-emoji-studio'); }
+  function inStudio() { return !!(tabsRow && tabsRow.closest && tabsRow.closest('#yhn-emoji-studio')); }
   let panelToggle = null;   // 站点的“表情面板开关”（打开面板的那个按钮），用来一起收起整块面板
   let panelWasVisible = false;
   let lastClick = null;
@@ -29452,6 +29456,8 @@ default080.png|[耍帅]
 
   // 面板是否打开：以标签行是否可见为准（面板容器本身可能常驻显示）
   function panelIsOpen() {
+    const st = studioEl();
+    if (st && inStudio()) return st.classList.contains('is-open') && st.style.display !== 'none';
     if (tabsRow && tabsRow.isConnected) return isVisible(tabsRow);
     if (listEl && listEl.isConnected) return isVisible(listEl);
     return false;
@@ -29462,6 +29468,12 @@ default080.png|[耍帅]
   // 每步都校验是否真的关了，避免多余动作。
   function closePanel() {
     if (!panelIsOpen()) return true;
+    if (inStudio()) {
+      const st = studioEl();
+      const closeBtn = st && st.querySelector('[data-es-close]');
+      if (closeBtn) { try { closeBtn.click(); } catch (e) {} }
+      return !panelIsOpen();
+    }
     const toggle = findPanelToggle();
     if (toggle) {
       try { toggle.click(); } catch (e) {}
@@ -29511,7 +29523,21 @@ default080.png|[耍帅]
 
   function detect() {
     // 不早退：面板内容区常后于标签行出现，旧 panel/listEl 会把覆盖层挂错容器，每次重算
-
+    // 楼中楼优先认 Kit emoji studio：它把 iframe 原生面板镜像到主文档 sheet，
+    // 标签行 .yhn-es-tabs、内容区 .yhn-es-body，同步时 innerHTML 重渲染标签行。
+    const st = studioEl();
+    if (st && st.classList.contains('is-open') && st.style.display !== 'none') {
+      const sTabs = st.querySelector('.yhn-es-tabs');
+      if (sTabs && sTabs.children.length >= 3) {
+        tabsRow = sTabs;
+        panel = st.querySelector('.yhn-es-card') || st;
+        listEl = st.querySelector('.yhn-es-body') || panel;
+        studioMode = true;
+        panelWasVisible = true;
+        return true;
+      }
+    }
+    studioMode = false;
     const row = findTabRow();
     if (!row) return false;
 
@@ -29794,6 +29820,14 @@ default080.png|[耍帅]
     insertedCount++;
     rememberRecent(item);
     if (pane) pane.__foot.textContent = '已插入 ' + insertedCount + ' 个 · ' + item.name + ' · ' + item.tab;
+    if (inStudio()) {
+      const st = studioEl();
+      const keep = st && st.querySelector('.yhn-es-keep.is-on');
+      if (keep) { /* 连续插入开着：留在当前平台继续点 */ }
+      else { deactivate(); closePanel(); }
+      focusEditor(editor);
+      return;
+    }
     if (closePanel()) {
       deactivate();
     } else if (pane) {
@@ -29814,7 +29848,7 @@ default080.png|[耍帅]
   }
 
   // 站点用 class 标记选中（.ubb-emoji-tab.on）时，直接照搬它的 class 最准；认不出来再按配色兜底
-  const TAB_ON_CLASSES = ['on', 'active', 'cur', 'current', 'selected', 'checked'];
+  const TAB_ON_CLASSES = ['is-active', 'on', 'active', 'cur', 'current', 'selected', 'checked'];
 
   function syncTabState() {
     const activePills = captureTabLooks();   // 同时填好 activeLook / inactiveLook / activeClasses
@@ -29901,6 +29935,12 @@ default080.png|[耍帅]
 
   function deactivate() {
     paneOn = false;
+    if (studioGridHidden) {
+      const st = studioEl();
+      const grid = st && st.querySelector('.yhn-es-grid');
+      if (grid) grid.style.removeProperty('display');
+      studioGridHidden = false;
+    }
     if (pane) {
       pane.classList.remove('yhemo-on');
       pane.style.setProperty('display','none','important');
@@ -29946,7 +29986,7 @@ default080.png|[耍帅]
   // fixed 贴内容区：不依赖 panel 是否为 sheet、祖先 overflow/transform 裁剪。
   // v4.15.8 absolute 挂 panel 并设 top，panel 若只是头部行则 top>高度、覆盖层高度被压成 0 不显示。
   function positionPane() {
-    if (!pane || !paneOn) return;
+    if (!pane || !paneOn || inStudio()) return;
     try {
       const tr = tabsRow.getBoundingClientRect();
       const ce = contentEl();
@@ -29975,6 +30015,31 @@ default080.png|[耍帅]
 
   function mountPane() {
     if (!pane) return;
+    if (inStudio()) {
+      // 楼中楼：覆盖层直接嵌进 studio 内容区 .yhn-es-body，藏原生 grid。
+      // fixed 贴内容区在 studio 同步重渲染下会被冲/错位，内嵌最稳。
+      const st = studioEl();
+      const body = st && st.querySelector('.yhn-es-body');
+      const grid = st && st.querySelector('.yhn-es-grid');
+      if (body) {
+        if (pane.parentElement !== body) body.appendChild(pane);
+        pane.style.setProperty('position', 'static', 'important');
+        pane.style.setProperty('width', 'auto', 'important');
+        pane.style.setProperty('height', 'auto', 'important');
+        pane.style.setProperty('left', 'auto', 'important');
+        pane.style.setProperty('top', 'auto', 'important');
+        if (paneOn) {
+          if (grid) { grid.style.setProperty('display', 'none', 'important'); studioGridHidden = true; }
+          pane.classList.add('yhemo-on');
+          pane.style.setProperty('display', 'flex', 'important');
+          pane.style.setProperty('visibility', 'visible', 'important');
+          pane.style.setProperty('opacity', '1', 'important');
+        } else {
+          pane.style.setProperty('display', 'none', 'important');
+        }
+        return;
+      }
+    }
     // 挂 body + fixed，彻底绕开 sheet 祖先的 overflow/transform/层叠上下文
     if (pane.parentElement !== document.body) document.body.appendChild(pane);
     if (paneOn) { pane.classList.add('yhemo-on'); positionPane(); }
@@ -30029,7 +30094,7 @@ default080.png|[耍帅]
       if (onClass) {
         btn.classList.remove(onClass);
       } else {
-        btn.classList.remove('active', 'on', 'selected', 'cur', 'current', 'checked');
+        btn.classList.remove('is-active', 'active', 'on', 'selected', 'cur', 'current', 'checked');
         activeClasses.forEach(function (c) { btn.classList.remove(c); });
       }
       btn.textContent = pack.tab;
@@ -30066,8 +30131,9 @@ default080.png|[耍帅]
         if (!paneOn) return;
         const t = e.target;
         if (t.closest && t.closest('[data-yhemo="1"]')) return;
+        // capture 阶段先收覆盖层，再让 studio 原生同步渲染，避免同步后被我们盖回去
         deactivate();
-      }, false);
+      }, true);
 
       // 站点搜索框获得焦点时也收起
       const siteSearch = tabsRow.querySelector('input');
@@ -30082,14 +30148,16 @@ default080.png|[耍帅]
   let timer = 0;
 
   function schedule(delay) {
-    clearTimeout(timer);
-    timer = setTimeout(run, delay || 120);
+    // 节流不防抖：页面 mutation 频繁时防抖会一直重置、标签迟迟不出现
+    if (timer) return;
+    timer = setTimeout(function () { timer = 0; run(); }, delay || 120);
   }
 
   // 面板隐藏↔显示的那一刻，把“刚刚点的那个按钮”认成站点表情开关；
   // 面板被站点关掉（点外 / Esc / 点开关）时，同步收起覆盖层并还原标签选中态，
   // 这样重开面板时和内置一样回到上次的内置标签，不会残留我们的覆盖层。
   function trackToggle() {
+    if (paneOn && studioMode && !panelIsOpen()) { deactivate(); return; }
     if (!tabsRow || !tabsRow.isConnected) return;
     const vis = panelIsOpen();
     if (vis && !panelWasVisible && lastClick) {
@@ -30108,9 +30176,44 @@ default080.png|[耍帅]
   }
 
   injectCSS();
-  const mo = new MutationObserver(function (muts) {
+  // studio 专用即时监听：同步重渲染冲掉标签后立刻重注入，不等全局节流
+  let studioReentry = false;
+  const studioMo = new MutationObserver(function (muts) {
+    if (studioReentry) return;
+    let hit = false;
+    for (let i = 0; i < muts.length; i++) {
+      const t = muts[i].target;
+      if (t && t.closest && t.closest('.yhemo-pane')) continue;
+      if (t && t.closest && t.closest('#yhn-emoji-studio')) { hit = true; break; }
+      const added = muts[i].addedNodes || [];
+      for (let j = 0; j < added.length; j++) {
+        const n = added[j];
+        if (n.nodeType === 1 && (n.id === 'yhn-emoji-studio' || (n.querySelector && n.querySelector('#yhn-emoji-studio')))) { hit = true; break; }
+      }
+      if (hit) break;
+    }
+    if (!hit) return;
+    // 已注入齐全就不重复跑，避免自己 paint/mount 的 mutation 触发死循环饿死定时器
+    const st0 = studioEl();
+    if (st0 && st0.querySelectorAll('.yhn-es-tabs > .yhemo-pill[data-yhemo="1"]').length === PACKS.length &&
+        (!paneOn || st0.querySelector('.yhn-es-body .yhemo-pane'))) return;
+    studioReentry = true;
+    try { inject(); if (paneOn) { mountPane(); paintTabs(); } } catch (e) {}
+    // 排空自己注入产生的 mutation，避免 observer 自触发循环饿死定时器
+    try { studioMo.takeRecords(); } catch (e) {}
+    try { if (typeof mo !== 'undefined' && mo) mo.takeRecords(); } catch (e) {}
+    studioReentry = false;
+  });
+  studioMo.observe(document.documentElement, {
+    childList: true, subtree: true,
+    attributes: true, attributeFilter: ['class', 'style']
+  });
+  var mo = new MutationObserver(function (muts) {
     for (let i = 0; i < muts.length; i++) {
       const m = muts[i];
+      // 跳过自身注入/覆盖层的 mutation，防自触发循环
+      const mt = m.target;
+      if (mt && mt.closest && (mt.closest('.yhemo-pane') || mt.closest('[data-yhemo="1"]'))) continue;
       if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) { schedule(150); return; }
       if (m.type === 'attributes') { schedule(150); return; }
     }
