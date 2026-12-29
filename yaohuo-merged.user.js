@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.8
+// @version      4.15.9
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.8）
+ * 融合说明（4.15.9）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -38,7 +38,7 @@
  *   frame、DOMContentLoaded 后启动（主页面与 Kit 弹窗同文档均可用），
  *   回复 iframe 内不启动，不影响 Kit 不在回复 iframe 启动的既有回退；
  *   独立 try/catch 隔离，报错不影响 Kit/Next。
- * - GitHub 直接更新（v4.15.8 起）：updateURL/downloadURL 指向用户仓库
+ * - GitHub 直接更新（v4.15.9 起）：updateURL/downloadURL 指向用户仓库
  *   Chan-0007/yaohuo-merged 的 main 分支融合版文件，脚本管理器检查更新
  *   即拉取新版融合版；Kit 单源更新检查仍禁用，避免被单功能版覆盖。
  * - 设置入口是「⚙ 插件设置」按钮（无悬浮齿轮），原生页与楼中楼/弹框
@@ -181,7 +181,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.8';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.9';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -17275,7 +17275,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.8';
+  const VERSION = '4.15.9';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -29166,7 +29166,7 @@ default080.png|[耍帅]
 
   /* ================= 样式 ================= */
   const CSS = `
-  .yhemo-pane{position:absolute;inset:0;z-index:9999;display:none;flex-direction:column;box-sizing:border-box;
+  .yhemo-pane{position:fixed;z-index:2147483000;display:none;flex-direction:column;box-sizing:border-box;
     padding:8px 8px 6px;background:#fff;font:13px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2329}
   .yhemo-pane.yhemo-on{display:flex}
   .yhemo-pane-top{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex:none}
@@ -29510,7 +29510,7 @@ default080.png|[耍帅]
   }
 
   function detect() {
-    if (tabsRow && tabsRow.isConnected && listEl && listEl.isConnected && panel && panel.isConnected) return true;
+    // 不早退：面板内容区常后于标签行出现，旧 panel/listEl 会把覆盖层挂错容器，每次重算
 
     const row = findTabRow();
     if (!row) return false;
@@ -29720,7 +29720,7 @@ default080.png|[耍帅]
         const img = document.createElement('img');
         img.src = it.url;
         img.alt = it.name;
-        img.loading = 'lazy';
+        img.loading = 'eager';
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         img.addEventListener('load', function () { cell.style.background = 'transparent'; });
@@ -29869,8 +29869,8 @@ default080.png|[耍帅]
     const activePills = first ? syncTabState() : [];
     paneOn = true;
     if (!pane) buildPane();
-    if (!pane.isConnected && listEl && listEl.isConnected) mountPane();
-    if (pane) pane.classList.add('yhemo-on');
+    mountPane();
+    if (pane) { pane.classList.add('yhemo-on'); pane.style.setProperty('display','flex','important'); positionPane(); }
     if (first) {
       onMarkedPills = [];
       overriddenPills = [];
@@ -29903,6 +29903,7 @@ default080.png|[耍帅]
     paneOn = false;
     if (pane) {
       pane.classList.remove('yhemo-on');
+      pane.style.setProperty('display','none','important');
       if (pane.__search) pane.__search.value = '';
     }
     tabBtns.forEach(function (btn) {
@@ -29932,28 +29933,62 @@ default080.png|[耍帅]
     } catch (e) {}
   }
 
+  // 内容区定位：优先 .ubb-emoji-body，其次含自定义空态的容器，再退 listEl/panel
+  function contentEl() {
+    if (panel && panel.querySelector) {
+      const b = panel.querySelector('.ubb-emoji-body');
+      if (b) return b;
+    }
+    if (listEl && listEl.isConnected && listEl !== panel) return listEl;
+    return panel;
+  }
+
+  // fixed 贴内容区：不依赖 panel 是否为 sheet、祖先 overflow/transform 裁剪。
+  // v4.15.8 absolute 挂 panel 并设 top，panel 若只是头部行则 top>高度、覆盖层高度被压成 0 不显示。
+  function positionPane() {
+    if (!pane || !paneOn) return;
+    try {
+      const tr = tabsRow.getBoundingClientRect();
+      const ce = contentEl();
+      const cr = ce ? ce.getBoundingClientRect() : null;
+      const pr = panel ? panel.getBoundingClientRect() : null;
+      let left = cr && cr.width > 50 ? cr.left : (pr ? pr.left : 0);
+      let width = cr && cr.width > 50 ? cr.width : (pr ? pr.width : window.innerWidth);
+      let top = Math.max(tr.bottom, cr && cr.height > 30 ? cr.top : tr.bottom);
+      let bottom = pr && pr.bottom > top + 80 ? pr.bottom : window.innerHeight;
+      if (cr && cr.bottom > top + 80) bottom = Math.max(bottom, cr.bottom);
+      bottom = Math.min(bottom, window.innerHeight);
+      let height = bottom - top;
+      if (height < 200) { height = Math.min(320, window.innerHeight - top); }
+      if (width < 200) { left = 0; width = window.innerWidth; }
+      pane.style.setProperty('position','fixed','important');
+      pane.style.setProperty('left', Math.round(left) + 'px','important');
+      pane.style.setProperty('top', Math.round(top) + 'px','important');
+      pane.style.setProperty('width', Math.round(width) + 'px','important');
+      pane.style.setProperty('height', Math.round(Math.max(160, height)) + 'px','important');
+      pane.style.setProperty('z-index','2147483000','important');
+      pane.style.setProperty('display','flex','important');
+      pane.style.setProperty('visibility','visible','important');
+      pane.style.setProperty('opacity','1','important');
+    } catch (e) {}
+  }
+
   function mountPane() {
     if (!pane) return;
-    // 挂到 panel(sheet) 本身并从标签行下方开始覆盖内容区+底部行，
-    // 不挂 listEl：楼中楼 listEl 可能是隐藏/零高/被 overflow 裁剪的容器。
-    const host = (panel && panel.isConnected && panel !== tabsRow) ? panel : listEl;
-    if (!host) return;
-    try {
-      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-    } catch (e) {}
-    if (pane.parentElement !== host) host.appendChild(pane);
-    try {
-      const hr = host.getBoundingClientRect(), tr = tabsRow.getBoundingClientRect();
-      const top = Math.max(0, Math.round(tr.bottom - hr.top));
-      pane.style.top = top + 'px';
-    } catch (e) {}
-    if (paneOn) pane.classList.add('yhemo-on');
+    // 挂 body + fixed，彻底绕开 sheet 祖先的 overflow/transform/层叠上下文
+    if (pane.parentElement !== document.body) document.body.appendChild(pane);
+    if (paneOn) { pane.classList.add('yhemo-on'); positionPane(); }
+    else pane.style.setProperty('display','none','important');
   }
 
   function inject() {
     if (!detect()) return;
+    const customTab = Array.prototype.filter.call(tabsRow.children, function (c) {
+      return (c.textContent || '').trim() === '自定义';
+    })[0];
     const allThere = tabBtns.length === PACKS.length &&
-      tabBtns.every(function (b) { return b.isConnected && b.parentElement === tabsRow; });
+      tabBtns.every(function (b) { return b.isConnected && b.parentElement === tabsRow; }) &&
+      (!customTab || (tabBtns[tabBtns.length - 1].compareDocumentPosition(customTab) & Node.DOCUMENT_POSITION_FOLLOWING));
     if (allThere) { mountPane(); return; }
 
     injectCSS();
@@ -29968,11 +30003,17 @@ default080.png|[耍帅]
     tabBtns.forEach(function (b) { try { b.remove(); } catch (e) {} });
     tabBtns = [];
 
-    // 插到标签行末尾；若行尾有站点的搜索框/空槽，就插在它前面
+    // 插到「自定义」前面（用户要求），没有自定义插「添加」前，再没有才插搜索框前/末尾
     let trailing = null;
-    for (let i = 0; i < tabsRow.children.length; i++) {
-      const c = tabsRow.children[i];
-      if (/^(INPUT|TEXTAREA)$/.test(c.tagName)) { trailing = c; break; }
+    const kids0 = tabsRow.children;
+    for (let i = 0; i < kids0.length; i++) {
+      if ((kids0[i].textContent || '').trim() === '自定义') { trailing = kids0[i]; break; }
+    }
+    if (!trailing) for (let i = 0; i < kids0.length; i++) {
+      if ((kids0[i].textContent || '').trim() === '添加') { trailing = kids0[i]; break; }
+    }
+    if (!trailing) for (let i = 0; i < kids0.length; i++) {
+      if (/^(INPUT|TEXTAREA)$/.test(kids0[i].tagName)) { trailing = kids0[i]; break; }
     }
 
     PACKS.forEach(function (pack) {
@@ -30063,6 +30104,7 @@ default080.png|[耍帅]
     try { inject(); } catch (err) { /* 静默，避免影响页面 */ }
     try { trackToggle(); } catch (err) {}
     try { fillRecentThumbs(); } catch (err) {}
+    try { if (paneOn) positionPane(); } catch (err) {}
   }
 
   injectCSS();
