@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.14
+// @version      4.15.15
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.14）
+ * 融合说明（4.15.15）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -48,6 +48,9 @@
  * - v4.15.14：图片预览去底部调整框（计数器随之去掉，捏合/双击/
  *   滚轮缩放保留）；切图到边不循环（K80，箭头到边隐藏、触摸到边
  *   橡皮筋阻力封顶 24px 松手回弹）。
+ * - v4.15.15：楼中楼帖子头部补修改时间（K81，解析原生帖子级
+ *   .tipmini「{昵称(ID)修改此帖时间}」，头部发帖信息旁显示
+ *   「修改于 …」/「由 昵称 修改于 …」，无修改记录不显示）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -186,7 +189,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.14';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.15';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -390,6 +393,7 @@
       title: '',
       contentHtml: '',
       endNotice: '',
+      editInfo: '', // [融合版 K81] 原生 .tipmini 编辑提示解析出的「修改于 …」，无修改记录为空
       unavailableNotice: '',
       unavailableBackUrl: '',
       paibiHtml: '',
@@ -923,6 +927,9 @@
         endNotices.add(raw);
       });
       post.endNotice = endNotices.size ? Array.from(endNotices)[0] : '';
+      // [融合版 K81] 编辑提示同为帖子级 .tipmini（原版在此过滤掉）：
+      // 解析「{昵称(ID)修改此帖时间}」供头部显示，无记录为空不占位
+      post.editInfo = yhnExtractEditInfo(doc, post.member);
       post.vote = parseVoteFromDoc(doc);
 
       const replyForm = doc.querySelector('form[name="f"][action*="book_re.aspx"]');
@@ -3139,6 +3146,31 @@
     }
   }
 
+  // [融合版 K81] 原生编辑提示文本形如 {大吉吧(ID12850)修改此帖12-25 23:05}
+  // （用户截图实证）。只认完整句式，解析不出返回 ''（宁少勿错）；
+  // 编辑者是楼主本人只留时间，他人改的保留昵称。
+  function yhnParseEditNotice(raw, op) {
+    const text = String(raw == null ? '' : raw).trim();
+    const m = text.match(/^\{?\s*(.+?)\s*\(ID(\d+)\)\s*修改此帖\s*(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)\s*\}?$/);
+    if (!m) return '';
+    const editor = m[1].trim();
+    const isOp = !!op && ((op.uid && String(op.uid) === m[2]) || (op.username && op.username === editor));
+    return isOp ? `修改于 ${m[3]}` : `由 ${editor} 修改于 ${m[3]}`;
+  }
+
+  // [融合版 K81] 只从帖子级 .tipmini 取编辑提示：正文 .bbscontent 与
+  // 回复区（.viewContent/.recontent/.reline/.forum-post）内的同类文本
+  // 不算，防正文伪造；取第一条能解析的，没有返回 ''。
+  function yhnExtractEditInfo(doc, op) {
+    if (!doc || !doc.querySelectorAll) return '';
+    for (const tip of doc.querySelectorAll('.tipmini')) {
+      if (tip.closest('.bbscontent, .viewContent, .recontent, .reline, .forum-post')) continue;
+      const info = yhnParseEditNotice(tip.textContent, op);
+      if (info) return info;
+    }
+    return '';
+  }
+
   function parseEndNotice(raw) {
     const text = String(raw == null ? '' : raw).trim();
     if (!text) return null;
@@ -3458,6 +3490,7 @@
                 ${p.member.level ? `<span class="yhn-badge level">${escHtml(p.member.level)}</span>` : ''}
                 ${p.member.isOnline ? `<span class="yhn-badge online">在线</span>` : ''}
                 ${(p.createDate || p.clickCount) ? `<span class="yhn-post-meta-stats">${p.createDate ? `<span>${escHtml(p.createDate)}</span>` : ''}${p.createDate && p.clickCount ? `<span>·</span>` : ''}${p.clickCount ? `<span>${escHtml(p.clickCount)} 阅</span>` : ''}</span>` : ''}
+                ${p.editInfo ? `<span class="yhn-post-meta-stats yhn-post-edit-info">${escHtml(p.editInfo)}</span>` : ''}
                 ${renderUserTagsHtml(opTagKey, p.member.username)}
               </div>
               ${p.paibiHtml ? `<div class="yhn-banner">${p.paibiHtml}</div>` : ''}
@@ -17553,7 +17586,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.14';
+  const VERSION = '4.15.15';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
