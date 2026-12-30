@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.12
+// @version      4.15.13
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.12）
+ * 融合说明（4.15.13）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -43,6 +43,8 @@
  *   即拉取新版融合版；Kit 单源更新检查仍禁用，避免被单功能版覆盖。
  * - 设置入口是「⚙ 插件设置」按钮（无悬浮齿轮），原生页与楼中楼/弹框
  *   两种模式下都显示，打开的是同一个统一面板（Kit 设置在面板顶部）。
+ * - v4.15.13：楼中楼 live/stream 与视频可点播放（K79，补 controls/
+ *   提取 data-* 视频地址/点容器播放，封面图不进大图与多图宫格）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -181,7 +183,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.12';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.13';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -570,6 +572,7 @@
   function isContentImage(img) {
     if (!img || img.tagName !== 'IMG') return false;
     if (img.closest('.CopyButton, .CopyIcon')) return false;
+    if (img.closest('.yh-stream, .video-container')) return false; // [融合版 K79] live/stream 封面图不是内容图：不看大图、不进宫格
     const src = img.getAttribute('src') || '';
     if (img.classList.contains('ubbemoji')) return false;
     if (/(^|\/)(face|NetCSS\/Emoji|NetCSS\/SVG|NetImages|XinZhang|bbs\/medal)\//i.test(src)) return false;
@@ -3834,6 +3837,195 @@
     });
   }
 
+  // [融合版 K79-BEGIN] live/stream 与视频楼中楼修复：原站 JS 未绑定
+  // Kit 重渲染的 DOM，宽容提取视频 URL 并补齐可点播放（幂等）。
+  function yhnVideoUrlFromText(text) {
+    if (!text) return '';
+    let s = String(text).replace(/&amp;/g, '&').trim();
+    if (!s) return '';
+    if (/%(?:3a|2f)/i.test(s) && !/https?:\/\//i.test(s)) {
+      try { s = decodeURIComponent(s); } catch (_) {}
+    }
+    const m = s.match(/(?:https?:)?\/\/[^\s"'<>\\)]+?\.(?:mp4|mov|webm|m3u8|mkv|avi)(?:\?[^\s"'<>\\)]*)?|\/[^\s"'<>\\)]+?\.(?:mp4|mov|webm|m3u8|mkv|avi)(?:\?[^\s"'<>\\)]*)?|[\w.\-~%]+(?:\/[\w.\-~%]+)+?\.(?:mp4|mov|webm|m3u8|mkv|avi)(?:\?[^\s"'<>\\)]*)?/i);
+    return m ? m[0] : '';
+  }
+
+  function yhnVideoUrlFromElement(el) {
+    if (!el || !el.attributes) return '';
+    const strong = ['data-video', 'data-video-src', 'data-videosrc', 'data-stream', 'data-live', 'data-live-src', 'data-m3u8', 'data-play-url', 'data-playurl'];
+    const mediaTag = el.tagName === 'VIDEO' || el.tagName === 'SOURCE';
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = (attr.value || '').trim();
+      if (!val) continue;
+      const found = yhnVideoUrlFromText(val);
+      if (found) return found;
+      const urlLike = /^(?:https?:)?\/\//i.test(val) || val.startsWith('/');
+      const imageLike = /\.(?:jpe?g|png|webp|gif|svg)(?:\?|#|$)/i.test(val);
+      if (urlLike && !imageLike && (strong.includes(name)
+          || (mediaTag && ['data-src', 'data-url', 'data-original', 'data-href'].includes(name)))) {
+        return val.replace(/&amp;/g, '&');
+      }
+    }
+    return '';
+  }
+
+  function yhnFindVideoUrl(scope) {
+    if (!scope) return '';
+    const own = yhnVideoUrlFromElement(scope);
+    if (own) return own;
+    // 容器本身的 data-src/data-url 在 live/stream 语境下就是流地址，
+    // 即使没有视频扩展名也认（封面图属性 data-cover 等不在此列）。
+    if (scope.classList && (scope.classList.contains('yh-stream') || scope.classList.contains('video-container'))) {
+      for (const name of ['data-src', 'data-url', 'data-original']) {
+        const val = (scope.getAttribute(name) || '').trim();
+        if (val && (/^(?:https?:)?\/\//i.test(val) || val.startsWith('/'))
+            && !/\.(?:jpe?g|png|webp|gif|svg)(?:\?|#|$)/i.test(val)) {
+          return val.replace(/&amp;/g, '&');
+        }
+      }
+    }
+    if (!scope.querySelectorAll) return '';
+    const els = scope.querySelectorAll('video, source, a, button, [data-video], [data-src], [data-url], [data-stream], [data-live], img, [onclick]');
+    for (const el of els) {
+      const u = yhnVideoUrlFromElement(el);
+      if (u) return u;
+    }
+    return '';
+  }
+
+  function yhnPosterFromElement(el) {
+    if (!el || !el.getAttribute) return '';
+    for (const name of ['poster', 'data-poster', 'data-cover', 'data-thumb', 'data-thumbnail', 'data-image']) {
+      const v = (el.getAttribute(name) || '').trim();
+      if (v && !yhnVideoUrlFromText(v)) return v;
+    }
+    return '';
+  }
+
+  function yhnFixVideoElement(v, fallbackUrl, posterUrl) {
+    if (!v || v.tagName !== 'VIDEO') return v;
+    v.removeAttribute('height');
+    if (!v.hasAttribute('controls')) v.setAttribute('controls', '');
+    v.controls = true;
+    if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
+    if (!v.hasAttribute('webkit-playsinline')) v.setAttribute('webkit-playsinline', '');
+    const preload = (v.getAttribute('preload') || '').toLowerCase();
+    if (!preload || preload === 'none') v.setAttribute('preload', 'metadata');
+    if (!v.getAttribute('poster')) {
+      const poster = posterUrl || yhnPosterFromElement(v) || yhnPosterFromElement(v.parentElement);
+      if (poster) v.setAttribute('poster', poster);
+    }
+    let src = v.getAttribute('src') || '';
+    if (!src) {
+      const source = v.querySelector('source[src]');
+      if (source) src = source.getAttribute('src') || '';
+    }
+    if (!src) {
+      src = yhnVideoUrlFromElement(v);
+      if (!src) {
+        for (const s of v.querySelectorAll('source')) {
+          src = yhnVideoUrlFromElement(s);
+          if (src) break;
+        }
+      }
+      if (!src && fallbackUrl) src = fallbackUrl;
+      if (src) {
+        v.setAttribute('src', src);
+        try { if (typeof v.load === 'function') v.load(); } catch (_) {}
+      }
+    }
+    if (!v.dataset.yhnVideoBound) {
+      v.dataset.yhnVideoBound = '1';
+      // 复刻原版 ImageStyle.js 竖屏识别（原 enhanceContent 逻辑保留）
+      const checkPortrait = () => {
+        if (v.videoWidth > 0 && v.videoHeight > 1.05 * v.videoWidth) v.classList.add('yh-portrait');
+      };
+      if (v.readyState >= 1) checkPortrait();
+      else v.addEventListener('loadedmetadata', checkPortrait, { once: true });
+    }
+    return v;
+  }
+
+  function yhnEnhanceLiveContainers(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.yh-stream, .video-container').forEach((box) => {
+      if (!box.closest('.yhn-html-body')) return;
+      const cover = box.querySelector('img');
+      let poster = yhnPosterFromElement(box);
+      if (!poster && cover) {
+        const coverSrc = cover.getAttribute('src') || cover.getAttribute('data-src') || '';
+        if (coverSrc && !yhnVideoUrlFromText(coverSrc)) poster = coverSrc;
+      }
+      let video = box.querySelector('video');
+      const url = yhnFindVideoUrl(box);
+      if (!video && url) {
+        video = document.createElement('video');
+        video.className = 'yhn-live-video';
+        video.setAttribute('src', url);
+        if (cover && cover.parentNode) cover.parentNode.insertBefore(video, cover);
+        else box.appendChild(video);
+      }
+      if (video) {
+        box.classList.remove('yhn-live-nourl');
+        box.classList.add('yhn-live-ready');
+        yhnFixVideoElement(video, url, poster);
+        if (cover) {
+          cover.classList.add('yhn-live-cover');
+          cover.style.display = 'none'; // 封面已作 poster，避免与 video 叠两层
+        }
+        let btn = box.querySelector('.yh-stream-play, .yhn-live-play');
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'yhn-live-play';
+          btn.setAttribute('aria-label', '播放');
+          btn.textContent = '▶';
+          box.appendChild(btn);
+        }
+        if (!video.dataset.yhnLivePlayBound) {
+          video.dataset.yhnLivePlayBound = '1';
+          const syncBtn = () => {
+            const b = box.querySelector('.yh-stream-play, .yhn-live-play');
+            if (b) b.style.display = video.paused ? '' : 'none';
+            box.classList.toggle('yhn-live-playing', !video.paused);
+          };
+          video.addEventListener('play', syncBtn);
+          video.addEventListener('pause', syncBtn);
+          video.addEventListener('ended', syncBtn);
+        }
+      } else {
+        // 找不到视频 URL：至少封面正常显示、不黑块，点击不拦截成大图
+        box.classList.add('yhn-live-nourl');
+        if (cover) {
+          cover.classList.remove('yhn-live-cover');
+          cover.style.display = '';
+          const dataSrc = cover.getAttribute('data-src');
+          if (!cover.getAttribute('src') && dataSrc && !yhnVideoUrlFromText(dataSrc)) {
+            cover.setAttribute('src', dataSrc);
+          }
+        }
+      }
+      if (!box.dataset.yhnLiveClickBound) {
+        box.dataset.yhnLiveClickBound = '1';
+        box.addEventListener('click', (e) => {
+          const v = box.querySelector('video');
+          if (!v) return;
+          if (e.target && e.target.closest && e.target.closest('video')) return; // 交给原生 controls
+          e.preventDefault();
+          e.stopPropagation();
+          if (v.paused) {
+            const p = v.play();
+            if (p && p.catch) p.catch(() => {});
+          } else {
+            v.pause();
+          }
+        });
+      }
+    });
+  }
+  // [融合版 K79-END]
+
   function enhanceContent(root) {
     if (state.post.maxLevel >= 64) {
       const pending = Array.from(root.querySelectorAll('.yhn-children[data-next-tree]'));
@@ -3856,19 +4048,12 @@
     }
     root.querySelectorAll('.yhn-post-content-body').forEach((body) => enhancePostBodyImages(body));
     enhanceAttachments(root);
-    // 复刻妖火原版 ImageStyle.js 的视频比例识别：竖屏视频自动加 .yh-portrait 以 400px 宽按原比例展示，避免弹框拉满变形
-    root.querySelectorAll('.yhn-html-body video').forEach((v) => {
-      if (v.dataset.yhnVideoBound) return;
-      v.dataset.yhnVideoBound = '1';
-      v.removeAttribute('height');
-      if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
-      const checkPortrait = () => {
-        if (v.videoWidth > 0 && v.videoHeight > 1.05 * v.videoWidth) {
-          v.classList.add('yh-portrait');
-        }
-      };
-      if (v.readyState >= 1) checkPortrait();
-      else v.addEventListener('loadedmetadata', checkPortrait, { once: true });
+    // [融合版 K79] live/stream 容器先修复（建/修 video、绑点按播放），
+    // 再给正文全部 video 补 controls/playsinline/preload/poster/src，
+    // 竖屏 .yh-portrait 识别在 yhnFixVideoElement 内保留。
+    yhnEnhanceLiveContainers(root);
+    root.querySelectorAll('video').forEach((v) => {
+      if (v.closest('.yhn-html-body')) yhnFixVideoElement(v);
     });
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点），展开后支持一键收起
@@ -13628,6 +13813,76 @@ ${endNoticeStyle}</style>
       height: auto !important;
       max-height: 78vh;
     }
+    /* [融合版 K79] live/stream 容器在楼中楼内的尺寸与播放按钮 */
+    #yh-next-app .yhn-html-body .yh-stream,
+    #yh-next-app .yhn-html-body .video-container {
+      position: relative;
+      display: block;
+      max-width: 100%;
+      margin: 10px 0 18px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #000;
+      cursor: pointer;
+    }
+    #yh-next-app .yhn-html-body .yh-stream video,
+    #yh-next-app .yhn-html-body .video-container video {
+      display: block;
+      width: 100%;
+      height: auto !important;
+      max-width: 100%;
+      max-height: 75vh;
+      margin: 0;
+      border-radius: 0;
+      background: #000;
+    }
+    #yh-next-app .yhn-html-body .yh-stream img,
+    #yh-next-app .yhn-html-body .video-container img {
+      display: block;
+      width: 100%;
+      height: auto;
+      max-width: 100%;
+      max-height: none;
+      object-fit: contain;
+      cursor: pointer;
+    }
+    #yh-next-app .yhn-html-body .yh-stream img.yhn-live-cover,
+    #yh-next-app .yhn-html-body .video-container img.yhn-live-cover {
+      display: none !important;
+    }
+    #yh-next-app .yhn-html-body .yh-stream-play,
+    #yh-next-app .yhn-html-body .yhn-live-play {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 56px;
+      height: 56px;
+      border: none;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      z-index: 2;
+    }
+    #yh-next-app .yhn-html-body .yhn-live-playing .yh-stream-play,
+    #yh-next-app .yhn-html-body .yhn-live-playing .yhn-live-play {
+      display: none !important;
+    }
+    #yh-next-app .yhn-html-body .yh-stream.yhn-live-nourl,
+    #yh-next-app .yhn-html-body .video-container.yhn-live-nourl {
+      background: transparent;
+      cursor: default;
+    }
+    #yh-next-app .yhn-html-body .yhn-live-nourl .yh-stream-play,
+    #yh-next-app .yhn-html-body .yhn-live-nourl .yhn-live-play {
+      display: none !important;
+    }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
@@ -17275,7 +17530,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.12';
+  const VERSION = '4.15.13';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
