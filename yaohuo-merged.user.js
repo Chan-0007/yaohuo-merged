@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.17
+// @version      4.15.18
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.17）
+ * 融合说明（4.15.18）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -57,6 +57,10 @@
  * - v4.15.17：临时诊断版（K83，下一版删除）：live 容器右上角
  *   「复制诊断」按钮，复制容器 outerHTML/video 状态供定位
  *   楼中楼 live 打不开的真实结构；不改播放逻辑。
+ * - v4.15.18：诊断版修正（K83 扩覆盖，临时，下一版删除）：用户
+ *   实测按钮未出现，真实 live 容器 class 可能不是 .yh-stream/
+ *   .video-container；改每个正文 video 都加「复制诊断」，诊断
+ *   增加祖先链/video 全部属性/容器选择器命中数；不改播放逻辑。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -195,7 +199,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.17';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.18';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -4148,8 +4152,16 @@
       .replace(/(Authorization\s*[:=]\s*)\S+/gi, '$1***');
   }
 
-  function yhnLiveDiagText(box) {
-    const v = box ? box.querySelector('video') : null;
+  function yhnLiveDiagDescribe(el) {
+    if (!el) return '(none)';
+    const cls = (el.className && typeof el.className === 'string' && el.className.trim())
+      ? '.' + el.className.trim().split(/\s+/).join('.') : '';
+    const id = el.id ? '#' + el.id : '';
+    return el.tagName.toLowerCase() + id + cls;
+  }
+
+  function yhnLiveDiagText(box, video) {
+    const v = video || (box ? box.querySelector('video') : null);
     const lines = [];
     lines.push('[妖火融合版 live 诊断 v' + SCRIPT_VERSION + ']');
     lines.push('page: ' + (window.location ? window.location.pathname : ''));
@@ -4176,18 +4188,52 @@
           ' type=' + (el.getAttribute('type') || ''));
       });
       lines.push('video.sources: ' + (srcs.join(' | ') || '(none)'));
+      lines.push('video.class: ' + (typeof v.className === 'string' ? v.className : ''));
+      const attrs = [];
+      if (v.attributes) Array.from(v.attributes).forEach((a) => {
+        attrs.push(a.name + '="' + yhnLiveDiagMask(a.value || '') + '"');
+      });
+      lines.push('video.attrs: ' + (attrs.join(' ') || '(none)'));
     } else {
       lines.push('video: (none in container)');
     }
+    // [融合版 K83 临时诊断] 祖先链 5 层：确认真实容器 class
+    const ancestors = [];
+    let anc = v ? v.parentElement : (box ? box.parentElement : null);
+    while (anc && ancestors.length < 5) {
+      ancestors.push(anc);
+      anc = anc.parentElement;
+    }
+    lines.push('ancestors(' + ancestors.length + '): ' +
+      (ancestors.map((el, i) => (i + 1) + ':' + yhnLiveDiagDescribe(el)).join(' < ') || '(none)'));
+    lines.push('selector hits: .yh-stream=' +
+      document.querySelectorAll('.yh-stream').length +
+      ' .video-container=' +
+      document.querySelectorAll('.video-container').length +
+      ' .yhn-html-body video=' +
+      document.querySelectorAll('.yhn-html-body video').length);
+    // outerHTML 取祖先第 3 层（过高层如正文根则退最近带 class 祖先）
+    let outerEl = box;
+    const third = ancestors[2];
+    if (third && !third.classList.contains('yhn-html-body') &&
+        third.id !== 'yh-next-app' && third.tagName !== 'BODY') {
+      outerEl = third;
+    } else {
+      const withClass = ancestors.find((el) =>
+        typeof el.className === 'string' && el.className.trim() &&
+        !el.classList.contains('yhn-html-body'));
+      if (withClass) outerEl = withClass;
+    }
+    lines.push('outerHTML element: ' + yhnLiveDiagDescribe(outerEl));
     const kids = [];
-    if (box) box.querySelectorAll('*').forEach((el) => {
+    if (outerEl) outerEl.querySelectorAll('*').forEach((el) => {
       if (kids.length >= 100) return;
       const cls = (el.className && typeof el.className === 'string')
         ? '.' + el.className.trim().split(/\s+/).join('.') : '';
       kids.push(el.tagName.toLowerCase() + cls);
     });
     lines.push('children(' + kids.length + '): ' + kids.join(', '));
-    const html = yhnLiveDiagMask(box ? box.outerHTML : '');
+    const html = yhnLiveDiagMask(outerEl ? outerEl.outerHTML : '');
     const truncated = html.length > 6000;
     lines.push('outerHTML length: ' + html.length +
       (truncated ? ' (truncated to 6000)' : ''));
@@ -4198,8 +4244,8 @@
 
   // [融合版 K83 临时诊断，下一版删除] 复制诊断：clipboard 优先，
   // 失败则弹 textarea 选中让用户手动复制；toast 提示结果。
-  function yhnLiveDiagCopy(box) {
-    const text = yhnLiveDiagText(box);
+  function yhnLiveDiagCopy(box, video) {
+    const text = yhnLiveDiagText(box, video);
     const fallback = () => {
       const ta = document.createElement('textarea');
       ta.className = 'yhn-live-diag-fallback';
@@ -4255,6 +4301,47 @@
     });
     box.appendChild(btn);
   }
+
+  // [融合版 K83 临时诊断，下一版删除] 每个正文 video 都加诊断
+  // 按钮（真实容器 class 未知，不能只挂 .yh-stream/.video-
+  // container）；已在那两个容器内的沿用容器按钮不重复加。
+  // 定位到最近定位祖先右上角，找不到则给父元素设 relative。
+  function yhnLiveAddDiagButtonForVideo(v) {
+    if (!v || v.dataset.yhnLiveDiagBound) return;
+    if (v.closest('.yh-stream, .video-container')) return;
+    v.dataset.yhnLiveDiagBound = '1';
+    let anchor = null;
+    let el = v.parentElement;
+    while (el && !el.classList.contains('yhn-html-body') &&
+           el.tagName !== 'BODY') {
+      const pos = window.getComputedStyle
+        ? window.getComputedStyle(el).position : '';
+      if (pos && pos !== 'static') { anchor = el; break; }
+      el = el.parentElement;
+    }
+    if (!anchor) {
+      anchor = v.parentElement;
+      if (!anchor) return;
+      anchor.style.position = 'relative';
+    }
+    const existing = anchor.querySelectorAll(':scope > .yhn-live-diag-btn').length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'yhn-live-diag-btn';
+    btn.textContent = '复制诊断';
+    btn.style.cssText = 'position:absolute;top:6px;right:' +
+      (6 + existing * 76) + 'px;z-index:2147483000;' +
+      'background:rgba(0,0,0,.65);color:#fff;' +
+      'border:1px solid rgba(255,255,255,.7);border-radius:999px;' +
+      'padding:2px 8px;font-size:11px;line-height:1.6;cursor:pointer;' +
+      'pointer-events:auto;';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      yhnLiveDiagCopy(anchor, v);
+    });
+    anchor.appendChild(btn);
+  }
   // [融合版 K79-END]
 
   function enhanceContent(root) {
@@ -4284,7 +4371,10 @@
     // 竖屏 .yh-portrait 识别在 yhnFixVideoElement 内保留。
     yhnEnhanceLiveContainers(root);
     root.querySelectorAll('video').forEach((v) => {
-      if (v.closest('.yhn-html-body')) yhnFixVideoElement(v);
+      if (v.closest('.yhn-html-body')) {
+        yhnFixVideoElement(v);
+        yhnLiveAddDiagButtonForVideo(v); // [融合版 K83 临时诊断，下一版删除]
+      }
     });
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点），展开后支持一键收起
@@ -17806,7 +17896,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.17';
+  const VERSION = '4.15.18';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
