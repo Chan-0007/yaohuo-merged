@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.18
+// @version      4.15.19
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.18）
+ * 融合说明（4.15.19）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -57,10 +57,12 @@
  * - v4.15.17：临时诊断版（K83，下一版删除）：live 容器右上角
  *   「复制诊断」按钮，复制容器 outerHTML/video 状态供定位
  *   楼中楼 live 打不开的真实结构；不改播放逻辑。
- * - v4.15.18：诊断版修正（K83 扩覆盖，临时，下一版删除）：用户
- *   实测按钮未出现，真实 live 容器 class 可能不是 .yh-stream/
- *   .video-container；改每个正文 video 都加「复制诊断」，诊断
- *   增加祖先链/video 全部属性/容器选择器命中数；不改播放逻辑。
+ * - v4.15.18：诊断版修正（K83 扩覆盖，临时，已于 v4.15.19 删除）：
+ *   每个正文 video 加「复制诊断」，据此拿到真实结构。
+ * - v4.15.19：按真实结构修 live（K84）：实况图集 .lp-app-viewport
+ *   楼中楼复刻原生行为——自动静音播放/离开视口暂停、点画面暂停
+ *   或从头重播、LIVE 切自动重播、声音开关切静音、无 controls；
+ *   删除 K83 诊断按钮全部代码。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -199,7 +201,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.18';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.19';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -589,7 +591,7 @@
   function isContentImage(img) {
     if (!img || img.tagName !== 'IMG') return false;
     if (img.closest('.CopyButton, .CopyIcon')) return false;
-    if (img.closest('.yh-stream, .video-container')) return false; // [融合版 K79] live/stream 封面图不是内容图：不看大图、不进宫格
+    if (img.closest('.yh-stream, .video-container, .lp-app-viewport')) return false; // [融合版 K79/K84] live/stream 与实况图集封面图不是内容图：不看大图、不进宫格
     const src = img.getAttribute('src') || '';
     if (img.classList.contains('ubbemoji')) return false;
     if (/(^|\/)(face|NetCSS\/Emoji|NetCSS\/SVG|NetImages|XinZhang|bbs\/medal)\//i.test(src)) return false;
@@ -3952,8 +3954,18 @@
   function yhnFixVideoElement(v, fallbackUrl, posterUrl) {
     if (!v || v.tagName !== 'VIDEO') return v;
     v.removeAttribute('height');
-    if (!v.hasAttribute('controls')) v.setAttribute('controls', '');
-    v.controls = true;
+    // [融合版 K84] 实况图集 .lp-live-video 原生无 controls（自动静音
+    // 播放/点画面重播/LIVE·声音按钮），通用修复不要给它加 controls，
+    // 已加的也摘掉；普通 ubbvideo 保持补 controls。
+    const isLpLive = v.classList.contains('lp-live-video') ||
+      (v.closest && v.closest('.lp-carousel-stage'));
+    if (isLpLive) {
+      v.removeAttribute('controls');
+      v.controls = false;
+    } else {
+      if (!v.hasAttribute('controls')) v.setAttribute('controls', '');
+      v.controls = true;
+    }
     if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
     if (!v.hasAttribute('webkit-playsinline')) v.setAttribute('webkit-playsinline', '');
     const preload = (v.getAttribute('preload') || '').toLowerCase();
@@ -4001,7 +4013,6 @@
     if (!box || !box.querySelectorAll) return;
     box.querySelectorAll('*').forEach((el) => {
       if (el === video || el === btn) return;
-      if (el.classList && el.classList.contains('yhn-live-diag-btn')) return; // [融合版 K83 临时诊断] 诊断按钮保持可点
       if (el.style) el.style.pointerEvents = 'none';
     });
     if (video && video.style) video.style.pointerEvents = 'auto';
@@ -4124,7 +4135,6 @@
       // [融合版 K82] 覆盖层/角标不拦截点击（每轮 enhance 都刷，幂等）
       yhnLiveShieldOverlays(box, box.querySelector('video'),
         box.querySelector('.yh-stream-play, .yhn-live-play'));
-      yhnLiveAddDiagButton(box); // [融合版 K83 临时诊断，下一版删除]
       if (!box.dataset.yhnLiveClickBound) {
         box.dataset.yhnLiveClickBound = '1';
         box.addEventListener('click', (e) => {
@@ -4143,204 +4153,163 @@
       }
     });
   }
-  // [融合版 K83 临时诊断，下一版删除] live 诊断文本：容器
-  // outerHTML（截断 6000 字符并标注）+ video 状态 + 子元素清单
-  // + 版本/UA；疑似 token 参数打码，不含 cookie/账号信息。
-  function yhnLiveDiagMask(text) {
-    return String(text || '')
-      .replace(/((?:token|sign|signature|auth|access[_-]?key|api[_-]?key|sid|session|cookie|password|pwd)=)[^&\s"'<>]+/gi, '$1***')
-      .replace(/(Authorization\s*[:=]\s*)\S+/gi, '$1***');
+  // [融合版 K84] 实况图集（.lp-app-viewport）楼中楼复刻原生行为：
+  // 自动静音播放、播完停末帧、点画面暂停/重播、LIVE 自动重播、
+  // 声音开关。站点 JS 未绑定 Kit 重渲染的 DOM，这里补绑（幂等）。
+  function yhnLpPlay(v) {
+    if (!v) return;
+    try {
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {}); // 自动播被拒静默，不 toast
+    } catch (_) {}
   }
 
-  function yhnLiveDiagDescribe(el) {
-    if (!el) return '(none)';
-    const cls = (el.className && typeof el.className === 'string' && el.className.trim())
-      ? '.' + el.className.trim().split(/\s+/).join('.') : '';
-    const id = el.id ? '#' + el.id : '';
-    return el.tagName.toLowerCase() + id + cls;
+  function yhnLpVideos(viewport) {
+    return Array.from(viewport.querySelectorAll('video.lp-live-video, .lp-carousel-stage video'));
   }
 
-  function yhnLiveDiagText(box, video) {
-    const v = video || (box ? box.querySelector('video') : null);
-    const lines = [];
-    lines.push('[妖火融合版 live 诊断 v' + SCRIPT_VERSION + ']');
-    lines.push('page: ' + (window.location ? window.location.pathname : ''));
-    lines.push('ua: ' + (navigator.userAgent || ''));
-    if (v) {
-      const err = v.error;
-      lines.push('video.currentSrc: ' + yhnLiveDiagMask(v.currentSrc || ''));
-      lines.push('video.src: ' + yhnLiveDiagMask(v.getAttribute('src') || ''));
-      lines.push('video.poster: ' + yhnLiveDiagMask(v.getAttribute('poster') || ''));
-      lines.push('video.muted: ' + v.muted + ' loop: ' + v.loop +
-        ' autoplay: ' + v.autoplay + ' controls: ' + v.controls +
-        ' preload: ' + (v.getAttribute('preload') || ''));
-      lines.push('video.readyState: ' + v.readyState +
-        ' networkState: ' + v.networkState + ' paused: ' + v.paused +
-        ' duration: ' + v.duration + ' currentTime: ' + v.currentTime);
-      lines.push('video.videoWidth: ' + v.videoWidth +
-        ' videoHeight: ' + v.videoHeight);
-      lines.push('video.error: ' + (err
-        ? ('code=' + err.code + ' message=' + (err.message || ''))
-        : 'null'));
-      const srcs = [];
-      v.querySelectorAll('source').forEach((el) => {
-        srcs.push(yhnLiveDiagMask(el.getAttribute('src') || '') +
-          ' type=' + (el.getAttribute('type') || ''));
-      });
-      lines.push('video.sources: ' + (srcs.join(' | ') || '(none)'));
-      lines.push('video.class: ' + (typeof v.className === 'string' ? v.className : ''));
-      const attrs = [];
-      if (v.attributes) Array.from(v.attributes).forEach((a) => {
-        attrs.push(a.name + '="' + yhnLiveDiagMask(a.value || '') + '"');
-      });
-      lines.push('video.attrs: ' + (attrs.join(' ') || '(none)'));
-    } else {
-      lines.push('video: (none in container)');
-    }
-    // [融合版 K83 临时诊断] 祖先链 5 层：确认真实容器 class
-    const ancestors = [];
-    let anc = v ? v.parentElement : (box ? box.parentElement : null);
-    while (anc && ancestors.length < 5) {
-      ancestors.push(anc);
-      anc = anc.parentElement;
-    }
-    lines.push('ancestors(' + ancestors.length + '): ' +
-      (ancestors.map((el, i) => (i + 1) + ':' + yhnLiveDiagDescribe(el)).join(' < ') || '(none)'));
-    lines.push('selector hits: .yh-stream=' +
-      document.querySelectorAll('.yh-stream').length +
-      ' .video-container=' +
-      document.querySelectorAll('.video-container').length +
-      ' .yhn-html-body video=' +
-      document.querySelectorAll('.yhn-html-body video').length);
-    // outerHTML 取祖先第 3 层（过高层如正文根则退最近带 class 祖先）
-    let outerEl = box;
-    const third = ancestors[2];
-    if (third && !third.classList.contains('yhn-html-body') &&
-        third.id !== 'yh-next-app' && third.tagName !== 'BODY') {
-      outerEl = third;
-    } else {
-      const withClass = ancestors.find((el) =>
-        typeof el.className === 'string' && el.className.trim() &&
-        !el.classList.contains('yhn-html-body'));
-      if (withClass) outerEl = withClass;
-    }
-    lines.push('outerHTML element: ' + yhnLiveDiagDescribe(outerEl));
-    const kids = [];
-    if (outerEl) outerEl.querySelectorAll('*').forEach((el) => {
-      if (kids.length >= 100) return;
-      const cls = (el.className && typeof el.className === 'string')
-        ? '.' + el.className.trim().split(/\s+/).join('.') : '';
-      kids.push(el.tagName.toLowerCase() + cls);
-    });
-    lines.push('children(' + kids.length + '): ' + kids.join(', '));
-    const html = yhnLiveDiagMask(outerEl ? outerEl.outerHTML : '');
-    const truncated = html.length > 6000;
-    lines.push('outerHTML length: ' + html.length +
-      (truncated ? ' (truncated to 6000)' : ''));
-    lines.push('--- outerHTML ---');
-    lines.push(truncated ? html.slice(0, 6000) : html);
-    return lines.join('\n');
-  }
-
-  // [融合版 K83 临时诊断，下一版删除] 复制诊断：clipboard 优先，
-  // 失败则弹 textarea 选中让用户手动复制；toast 提示结果。
-  function yhnLiveDiagCopy(box, video) {
-    const text = yhnLiveDiagText(box, video);
-    const fallback = () => {
-      const ta = document.createElement('textarea');
-      ta.className = 'yhn-live-diag-fallback';
-      ta.value = text;
-      ta.readOnly = true;
-      ta.style.cssText = 'position:fixed;inset:10% 5%;width:90%;height:80%;' +
-        'z-index:2147483647;background:#fff;color:#000;font-size:12px;' +
-        'border:2px solid #888;border-radius:8px;padding:8px;';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      let copied = false;
-      try { copied = document.execCommand && document.execCommand('copy'); } catch (_) {}
-      if (copied) {
-        ta.remove();
-        showToast('诊断已复制，粘贴发给 Muse', 'success');
-      } else {
-        showToast('自动复制失败：长按全选复制后点空白处关闭', 'warning');
-        ta.addEventListener('blur', () => setTimeout(() => ta.remove(), 300));
+  // 当前 slide：按 track 的 translateX 百分比推 index（原生滑动
+  // 切图改 transform），推不出则第一个 video。
+  function yhnLpCurrentVideo(viewport) {
+    const videos = yhnLpVideos(viewport);
+    if (!videos.length) return null;
+    if (videos.length === 1) return videos[0];
+    const track = viewport.querySelector('.lp-carousel-track');
+    const tf = track ? (track.style.transform || '') : '';
+    const m = tf.match(/translateX\(\s*(-?[\d.]+)%\s*\)/);
+    if (m) {
+      const idx = Math.round(-parseFloat(m[1]) / 100);
+      const slides = viewport.querySelectorAll('.lp-carousel-slide');
+      if (slides[idx]) {
+        const v = slides[idx].querySelector('video');
+        if (v) return v;
       }
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(
-        () => showToast('诊断已复制，粘贴发给 Muse', 'success'),
-        fallback);
-    } else {
-      fallback();
+      if (videos[idx]) return videos[idx];
     }
+    return videos[0];
   }
 
-  // [融合版 K83 临时诊断，下一版删除] 容器右上角小按钮：不挡
-  // 左上 LIVE 角标；点击 stopPropagation，不触发播放/看大图；
-  // 重复 enhance 不重复加。
-  function yhnLiveAddDiagButton(box) {
-    if (!box || box.querySelector('.yhn-live-diag-btn')) return;
-    if (window.getComputedStyle &&
-        window.getComputedStyle(box).position === 'static') {
-      box.style.position = 'relative';
-    }
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'yhn-live-diag-btn';
-    btn.textContent = '复制诊断';
-    btn.style.cssText = 'position:absolute;top:6px;right:6px;z-index:1000;' +
-      'background:rgba(0,0,0,.65);color:#fff;' +
-      'border:1px solid rgba(255,255,255,.7);border-radius:999px;' +
-      'padding:2px 8px;font-size:11px;line-height:1.6;cursor:pointer;' +
-      'pointer-events:auto;';
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      yhnLiveDiagCopy(box);
-    });
-    box.appendChild(btn);
+  function yhnLpPlayCurrent(viewport) {
+    const cur = yhnLpCurrentVideo(viewport);
+    yhnLpVideos(viewport).forEach((v) => { if (v !== cur && !v.paused) v.pause(); });
+    if (cur) yhnLpPlay(cur);
+    return cur;
   }
 
-  // [融合版 K83 临时诊断，下一版删除] 每个正文 video 都加诊断
-  // 按钮（真实容器 class 未知，不能只挂 .yh-stream/.video-
-  // container）；已在那两个容器内的沿用容器按钮不重复加。
-  // 定位到最近定位祖先右上角，找不到则给父元素设 relative。
-  function yhnLiveAddDiagButtonForVideo(v) {
-    if (!v || v.dataset.yhnLiveDiagBound) return;
-    if (v.closest('.yh-stream, .video-container')) return;
-    v.dataset.yhnLiveDiagBound = '1';
-    let anchor = null;
-    let el = v.parentElement;
-    while (el && !el.classList.contains('yhn-html-body') &&
-           el.tagName !== 'BODY') {
-      const pos = window.getComputedStyle
-        ? window.getComputedStyle(el).position : '';
-      if (pos && pos !== 'static') { anchor = el; break; }
-      el = el.parentElement;
-    }
-    if (!anchor) {
-      anchor = v.parentElement;
-      if (!anchor) return;
-      anchor.style.position = 'relative';
-    }
-    const existing = anchor.querySelectorAll(':scope > .yhn-live-diag-btn').length;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'yhn-live-diag-btn';
-    btn.textContent = '复制诊断';
-    btn.style.cssText = 'position:absolute;top:6px;right:' +
-      (6 + existing * 76) + 'px;z-index:2147483000;' +
-      'background:rgba(0,0,0,.65);color:#fff;' +
-      'border:1px solid rgba(255,255,255,.7);border-radius:999px;' +
-      'padding:2px 8px;font-size:11px;line-height:1.6;cursor:pointer;' +
-      'pointer-events:auto;';
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      yhnLiveDiagCopy(anchor, v);
+  function yhnLpFindButton(viewport, kind) {
+    const btns = Array.from(viewport.querySelectorAll('button'));
+    return btns.find((b) => {
+      const label = (b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '');
+      if (kind === 'live') return /LIVE/i.test(label);
+      return /声音|静音|音量/.test(label);
+    }) || null;
+  }
+
+  function yhnEnhanceLpLive(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.lp-app-viewport').forEach((viewport) => {
+      if (!viewport.closest('.yhn-html-body')) return;
+      const videos = yhnLpVideos(viewport);
+      if (!videos.length) return;
+      videos.forEach((v) => {
+        v.removeAttribute('controls'); // 原生无 controls
+        v.controls = false;
+        if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
+        if (!v.hasAttribute('webkit-playsinline')) v.setAttribute('webkit-playsinline', '');
+        if (!v.dataset.yhnLpInit) {
+          v.dataset.yhnLpInit = '1';
+          v.muted = true; // 原生默认静音；只初始化一次，不覆盖用户切换
+        }
+        v.loop = viewport.dataset.yhnLpAutoReplay === '1';
+      });
+
+      // LIVE 按钮：切自动重播（loop），toast 与原生一致
+      const liveBtn = yhnLpFindButton(viewport, 'live');
+      if (liveBtn && !liveBtn.dataset.yhnLpBound) {
+        liveBtn.dataset.yhnLpBound = '1';
+        liveBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const on = viewport.dataset.yhnLpAutoReplay !== '1';
+          viewport.dataset.yhnLpAutoReplay = on ? '1' : '0';
+          yhnLpVideos(viewport).forEach((v) => { v.loop = on; });
+          liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+          if (on) {
+            const cur = yhnLpCurrentVideo(viewport);
+            if (cur && (cur.ended || cur.paused)) yhnLpPlayCurrent(viewport);
+          }
+          showToast(on ? '自动重播已开启' : '自动重播已关闭');
+        });
+      }
+      // 声音按钮：切静音（全部 slide 同步，切图不丢状态）
+      const soundBtn = yhnLpFindButton(viewport, 'sound');
+      if (soundBtn && !soundBtn.dataset.yhnLpBound) {
+        soundBtn.dataset.yhnLpBound = '1';
+        soundBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const cur = yhnLpCurrentVideo(viewport);
+          const muted = cur ? !cur.muted : false;
+          yhnLpVideos(viewport).forEach((v) => { v.muted = muted; });
+          soundBtn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+        });
+      }
+
+      if (viewport.dataset.yhnLpBound) return;
+      viewport.dataset.yhnLpBound = '1';
+      let downX = null;
+      let downY = null;
+      const recordDown = (e) => {
+        const t = (e.touches && e.touches[0]) || e;
+        if (typeof t.clientX === 'number') { downX = t.clientX; downY = t.clientY; }
+      };
+      viewport.addEventListener('pointerdown', recordDown, true);
+      viewport.addEventListener('touchstart', recordDown, { capture: true, passive: true });
+      // 点画面：播放中暂停；已暂停/已结束从头播放。capture 绑定穿透
+      // 覆盖层；按钮点击不触发；位移大的是滑动切图不误触。
+      viewport.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button, a')) return;
+        if (downX !== null && typeof e.clientX === 'number' &&
+            (Math.abs(e.clientX - downX) > 10 || Math.abs(e.clientY - downY) > 10)) {
+          downX = null;
+          return;
+        }
+        downX = null;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = yhnLpCurrentVideo(viewport);
+        if (!cur) return;
+        if (!cur.paused && !cur.ended) {
+          viewport.dataset.yhnLpUserPaused = '1';
+          cur.pause();
+        } else {
+          delete viewport.dataset.yhnLpUserPaused;
+          try { cur.currentTime = 0; } catch (_) {}
+          yhnLpPlayCurrent(viewport);
+        }
+      }, true);
+
+      // 进视口自动静音播、离开暂停；用户手动暂停/已播完（未开
+      // 自动重播）时不强行重播。
+      const stage = viewport.querySelector('.lp-carousel-stage') || viewport;
+      if (typeof IntersectionObserver !== 'undefined') {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((en) => {
+            if (en.isIntersecting && en.intersectionRatio >= 0.5) {
+              if (viewport.dataset.yhnLpUserPaused === '1') return;
+              const cur = yhnLpCurrentVideo(viewport);
+              if (cur && cur.ended && viewport.dataset.yhnLpAutoReplay !== '1') return;
+              yhnLpPlayCurrent(viewport);
+            } else if (!en.isIntersecting) {
+              yhnLpVideos(viewport).forEach((v) => { if (!v.paused) v.pause(); });
+            }
+          });
+        }, { threshold: [0, 0.5] });
+        io.observe(stage);
+      } else {
+        yhnLpPlayCurrent(viewport);
+      }
     });
-    anchor.appendChild(btn);
   }
   // [融合版 K79-END]
 
@@ -4370,11 +4339,9 @@
     // 再给正文全部 video 补 controls/playsinline/preload/poster/src，
     // 竖屏 .yh-portrait 识别在 yhnFixVideoElement 内保留。
     yhnEnhanceLiveContainers(root);
+    yhnEnhanceLpLive(root); // [融合版 K84] 实况图集自动播放/点按重播
     root.querySelectorAll('video').forEach((v) => {
-      if (v.closest('.yhn-html-body')) {
-        yhnFixVideoElement(v);
-        yhnLiveAddDiagButtonForVideo(v); // [融合版 K83 临时诊断，下一版删除]
-      }
+      if (v.closest('.yhn-html-body')) yhnFixVideoElement(v);
     });
 
     // 超长正文智能折叠：仅当高度 > 1500px 时才折叠到 900px（至少节省 600px，绝不只折一点点），展开后支持一键收起
@@ -17896,7 +17863,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.18';
+  const VERSION = '4.15.19';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
