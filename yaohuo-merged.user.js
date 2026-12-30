@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.13
+// @version      4.15.14
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.13）
+ * 融合说明（4.15.14）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -45,6 +45,9 @@
  *   两种模式下都显示，打开的是同一个统一面板（Kit 设置在面板顶部）。
  * - v4.15.13：楼中楼 live/stream 与视频可点播放（K79，补 controls/
  *   提取 data-* 视频地址/点容器播放，封面图不进大图与多图宫格）。
+ * - v4.15.14：图片预览去底部调整框（计数器随之去掉，捏合/双击/
+ *   滚轮缩放保留）；切图到边不循环（K80，箭头到边隐藏、触摸到边
+ *   橡皮筋阻力封顶 24px 松手回弹）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -183,7 +186,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.13';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.14';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -9543,7 +9546,10 @@ ${endNoticeStyle}</style>
     const total = previewState.list.length;
     if (total <= 1) return;
     const seen = new Set();
-    [(previewState.index - 1 + total) % total, (previewState.index + 1) % total].forEach((idx) => {
+    // [融合版 K80] 不循环：只预载范围内的邻居，第一张不预载最后一张
+    [previewState.index - 1, previewState.index + 1]
+      .filter((idx) => idx >= 0 && idx < total)
+      .forEach((idx) => {
       const src = previewState.list[idx];
       if (!src || seen.has(src)) return;
       seen.add(src);
@@ -9645,6 +9651,12 @@ ${endNoticeStyle}</style>
   function updatePreviewCounter() {
     const counter = previewOverlay.querySelector('.yhn-pv-counter');
     if (counter) counter.textContent = `${previewState.index + 1} / ${previewState.list.length}`;
+    // [融合版 K80] 不循环：第一张隐藏上一张箭头、最后一张隐藏下一张
+    // （render 与 step 切图后都调用本函数同步显隐）
+    const prevNav = previewOverlay.querySelector('.yhn-preview-nav.prev');
+    if (prevNav) prevNav.style.display = previewState.index > 0 ? '' : 'none';
+    const nextNav = previewOverlay.querySelector('.yhn-preview-nav.next');
+    if (nextNav) nextNav.style.display = previewState.index < previewState.list.length - 1 ? '' : 'none';
   }
 
   function bindPreviewImageLoad(img) {
@@ -9677,13 +9689,7 @@ ${endNoticeStyle}</style>
       </div>
       ${multi ? `<div class="yhn-preview-nav prev" data-preview-step="-1" title="上一张 (←)">‹</div>` : ''}
       ${multi ? `<div class="yhn-preview-nav next" data-preview-step="1" title="下一张 (→)">›</div>` : ''}
-      <div class="yhn-preview-toolbar">
-        <button type="button" class="yhn-pv-btn" data-preview-zoom="-0.25" title="缩小">－</button>
-        <span class="yhn-pv-scale" data-preview-reset="1" title="重置缩放">100%</span>
-        <button type="button" class="yhn-pv-btn" data-preview-zoom="0.25" title="放大">＋</button>
-        <button type="button" class="yhn-pv-btn yhn-pv-mode" data-preview-fit="1" title="切换适宽/完整显示">适宽</button>
-        ${multi ? `<span class="yhn-pv-counter">${previewState.index + 1} / ${previewState.list.length}</span>` : ''}
-      </div>
+      <!-- [融合版 K80] 无底部调整框（计数器随之去掉）；缩放靠捏合/双击/滚轮 -->
       <span class="yhn-preview-close" title="关闭 (ESC)">✕</span>
     `;
     const img = previewOverlay.querySelector('.yhn-preview-img');
@@ -9718,11 +9724,23 @@ ${endNoticeStyle}</style>
   }
 
   function stepImagePreview(delta) {
-    resetPreviewPinch();
     if (previewState.list.length <= 1) return;
+    // [融合版 K80] 不循环：已在第一张再往前、最后一张再往后直接
+    // 回弹复位，不取模绕到另一端（箭头/键盘/触摸都经此）
+    const nextIndex = previewState.index + delta;
+    if (nextIndex < 0 || nextIndex >= previewState.list.length) {
+      const edgeImg = previewOverlay.querySelector('.yhn-preview-img');
+      if (edgeImg) {
+        edgeImg.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out';
+        edgeImg.style.transform = 'translate3d(0, 0, 0)';
+        edgeImg.style.opacity = '1';
+      }
+      return;
+    }
+    resetPreviewPinch();
     const img = previewOverlay.querySelector('.yhn-preview-img');
     if (!img) {
-      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      previewState.index = Math.max(0, Math.min(previewState.list.length - 1, previewState.index + delta)); // [融合版 K80] clamp 不循环
       renderImagePreview();
       return;
     }
@@ -9735,7 +9753,7 @@ ${endNoticeStyle}</style>
     setTimeout(() => {
       if (token !== previewSwapToken || previewOverlay.style.display === 'none') return;
       if (img !== previewOverlay.querySelector('.yhn-preview-img')) return;
-      previewState.index = (previewState.index + delta + previewState.list.length) % previewState.list.length;
+      previewState.index = Math.max(0, Math.min(previewState.list.length - 1, previewState.index + delta)); // [融合版 K80] clamp 不循环
       previewState.scale = 1;
       previewState.mode = 'fit';
       previewState.isLong = false;
@@ -11212,12 +11230,17 @@ ${endNoticeStyle}</style>
       if (touchAxis !== 'x') return;
       e.preventDefault();
       if (Math.abs(dx) > 8) previewSwipedAt = Date.now();
-      touchDeltaX = dx;
+      // [融合版 K80] 到边橡皮筋阻力：第一张向右拖/最后一张向左拖
+      // 位移按 0.35 衰减且封顶 24px，松手回弹不切图；中间图正常跟手
+      const atEdge = (previewState.index <= 0 && dx > 0)
+        || (previewState.index >= previewState.list.length - 1 && dx < 0);
+      const displayDx = atEdge ? Math.sign(dx) * Math.min(24, Math.abs(dx) * 0.35) : dx;
+      touchDeltaX = displayDx;
       const img = previewOverlay.querySelector('.yhn-preview-img');
       if (img) {
         img.style.transition = 'none';
-        img.style.transform = `translate3d(${dx}px, 0, 0)`;
-        img.style.opacity = String(Math.max(0.45, 1 - Math.abs(dx) / 360));
+        img.style.transform = `translate3d(${displayDx}px, 0, 0)`;
+        img.style.opacity = String(Math.max(0.45, 1 - Math.abs(displayDx) / 360));
       }
     }, { passive: false });
     previewOverlay.addEventListener('touchend', (e) => {
@@ -15144,7 +15167,7 @@ ${endNoticeStyle}</style>
       width: 100%; height: 100%;
       display: flex; align-items: center; justify-content: center;
       overflow: hidden; box-sizing: border-box;
-      padding: 48px 16px 72px;
+      padding: 48px 16px; /* [融合版 K80] 底部工具条已去掉，上下同为 48px */
       touch-action: pan-y;
     }
     .yhn-preview-stage.is-scrollable {
@@ -17530,7 +17553,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.13';
+  const VERSION = '4.15.14';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
