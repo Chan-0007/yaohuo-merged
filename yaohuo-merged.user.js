@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.19
+// @version      4.15.20
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.19）
+ * 融合说明（4.15.20）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -63,6 +63,8 @@
  *   楼中楼复刻原生行为——自动静音播放/离开视口暂停、点画面暂停
  *   或从头重播、LIVE 切自动重播、声音开关切静音、无 controls；
  *   删除 K83 诊断按钮全部代码。
+ * - v4.15.20：live 画面居中（K85，lp 图集 slide flex 居中、
+ *   video max 约束+object-fit:contain，容器高度与按钮不变）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -201,7 +203,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.19';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.20';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -14216,6 +14218,33 @@ ${endNoticeStyle}</style>
       z-index: 999;
       pointer-events: auto;
     }
+    /* [融合版 K85] lp 实况图集画面居中（原生上下黑边） */
+    #yh-next-app .yhn-html-body .lp-carousel-stage {
+      height: 100%;
+    }
+    #yh-next-app .yhn-html-body .lp-carousel-track {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      height: 100%;
+    }
+    #yh-next-app .yhn-html-body .lp-carousel-slide {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+    }
+    #yh-next-app .yhn-html-body video.lp-live-video {
+      position: relative;
+      display: block;
+      width: auto;
+      height: auto !important;
+      max-width: 100%;
+      max-height: 100%;
+      margin: auto;
+      object-fit: contain;
+      background: #000;
+    }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
@@ -17863,7 +17892,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.19';
+  const VERSION = '4.15.20';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
