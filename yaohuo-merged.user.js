@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.15
+// @version      4.15.16
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.15）
+ * 融合说明（4.15.16）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -51,6 +51,9 @@
  * - v4.15.15：楼中楼帖子头部补修改时间（K81，解析原生帖子级
  *   .tipmini「{昵称(ID)修改此帖时间}」，头部发帖信息旁显示
  *   「修改于 …」/「由 昵称 修改于 …」，无修改记录不显示）。
+ * - v4.15.16：修 live 楼中楼点播放没反应（K82，容器内覆盖层/
+ *   LIVE·静音角标 pointer-events:none 只保留可见，播放按钮直绑
+ *   点击并抬层，播放出错回退封面可重试）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -189,7 +192,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.15';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.16';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -3983,6 +3986,52 @@
     return v;
   }
 
+  // [融合版 K82] 覆盖层屏蔽：live 容器内除 video 与播放按钮外
+  // 所有后代（LIVE/静音角标、整层 overlay 及其嵌套子元素）一律
+  // pointer-events:none，只保留可见不拦截点击；video/按钮显式
+  // auto（父级 wrapper 被设 none 时子级 auto 仍可点）。幂等。
+  function yhnLiveShieldOverlays(box, video, btn) {
+    if (!box || !box.querySelectorAll) return;
+    box.querySelectorAll('*').forEach((el) => {
+      if (el === video || el === btn) return;
+      if (el.style) el.style.pointerEvents = 'none';
+    });
+    if (video && video.style) video.style.pointerEvents = 'auto';
+    if (btn && btn.style) btn.style.pointerEvents = 'auto';
+  }
+
+  // [融合版 K82] 播放出错回退：显示封面图（绝对定位盖住黑块，
+  // pointer-events:none 不挡重试点击）并恢复可重试的播放按钮；
+  // 无封面则只恢复按钮、点击不拦截。成功播放后由 syncBtn 清除。
+  function yhnLiveErrorFallback(box) {
+    if (!box) return;
+    box.classList.add('yhn-live-error');
+    const cover = box.querySelector('img');
+    if (cover && (cover.getAttribute('src') || cover.getAttribute('data-src'))) {
+      if (!cover.getAttribute('src')) cover.setAttribute('src', cover.getAttribute('data-src'));
+      cover.classList.remove('yhn-live-cover');
+      cover.classList.add('yhn-live-fallback-cover');
+      cover.style.display = '';
+      cover.style.pointerEvents = 'none';
+    }
+    const b = box.querySelector('.yh-stream-play, .yhn-live-play');
+    if (b) {
+      b.style.display = '';
+      b.style.pointerEvents = 'auto';
+    }
+  }
+
+  function yhnLiveClearFallback(box) {
+    if (!box) return;
+    box.classList.remove('yhn-live-error');
+    const cover = box.querySelector('img.yhn-live-fallback-cover');
+    if (cover) {
+      cover.classList.remove('yhn-live-fallback-cover');
+      cover.classList.add('yhn-live-cover');
+      cover.style.display = 'none';
+    }
+  }
+
   function yhnEnhanceLiveContainers(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('.yh-stream, .video-container').forEach((box) => {
@@ -4019,16 +4068,38 @@
           btn.textContent = '▶';
           box.appendChild(btn);
         }
+        // [融合版 K82] 播放按钮直绑点击（不只靠冒泡到 box）：
+        // stopPropagation 后 play()，拒绝则回退封面可重试。
+        if (!btn.dataset.yhnLiveBtnBound) {
+          btn.dataset.yhnLiveBtnBound = '1';
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const v = box.querySelector('video');
+            if (!v) return;
+            if (v.paused) {
+              const p = v.play();
+              if (p && p.catch) p.catch(() => yhnLiveErrorFallback(box));
+            } else {
+              v.pause();
+            }
+          });
+        }
         if (!video.dataset.yhnLivePlayBound) {
           video.dataset.yhnLivePlayBound = '1';
           const syncBtn = () => {
             const b = box.querySelector('.yh-stream-play, .yhn-live-play');
             if (b) b.style.display = video.paused ? '' : 'none';
             box.classList.toggle('yhn-live-playing', !video.paused);
+            if (!video.paused) yhnLiveClearFallback(box); // [融合版 K82] 播起来了撤回退封面
           };
           video.addEventListener('play', syncBtn);
           video.addEventListener('pause', syncBtn);
           video.addEventListener('ended', syncBtn);
+          // [融合版 K82] 播放出错回退封面+重试按钮（capture 兼收
+          // <source> 的 error，它不冒泡）；绑定前已出错的立即回退。
+          video.addEventListener('error', () => yhnLiveErrorFallback(box), true);
+          if (video.error) yhnLiveErrorFallback(box);
         }
       } else {
         // 找不到视频 URL：至少封面正常显示、不黑块，点击不拦截成大图
@@ -4042,6 +4113,9 @@
           }
         }
       }
+      // [融合版 K82] 覆盖层/角标不拦截点击（每轮 enhance 都刷，幂等）
+      yhnLiveShieldOverlays(box, box.querySelector('video'),
+        box.querySelector('.yh-stream-play, .yhn-live-play'));
       if (!box.dataset.yhnLiveClickBound) {
         box.dataset.yhnLiveClickBound = '1';
         box.addEventListener('click', (e) => {
@@ -4052,7 +4126,7 @@
           e.stopPropagation();
           if (v.paused) {
             const p = v.play();
-            if (p && p.catch) p.catch(() => {});
+            if (p && p.catch) p.catch(() => yhnLiveErrorFallback(box)); // [融合版 K82] play 拒绝回退封面
           } else {
             v.pause();
           }
@@ -13939,6 +14013,31 @@ ${endNoticeStyle}</style>
     #yh-next-app .yhn-html-body .yhn-live-nourl .yhn-live-play {
       display: none !important;
     }
+    /* [融合版 K82] video/播放按钮抬到原生覆盖层之上可点（覆盖层
+       本身已被 pointer-events:none，角标仍可见）；出错回退封面
+       绝对定位盖住黑块但不挡点击，按钮在最上可重试。 */
+    #yh-next-app .yhn-html-body .yh-stream video,
+    #yh-next-app .yhn-html-body .video-container video {
+      position: relative;
+      z-index: 1;
+    }
+    #yh-next-app .yhn-html-body .yh-stream img.yhn-live-fallback-cover,
+    #yh-next-app .yhn-html-body .video-container img.yhn-live-fallback-cover {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100% !important;
+      object-fit: cover;
+      z-index: 2;
+      pointer-events: none;
+    }
+    #yh-next-app .yhn-html-body .yh-stream .yh-stream-play,
+    #yh-next-app .yhn-html-body .yh-stream .yhn-live-play,
+    #yh-next-app .yhn-html-body .video-container .yh-stream-play,
+    #yh-next-app .yhn-html-body .video-container .yhn-live-play {
+      z-index: 999;
+      pointer-events: auto;
+    }
     .yhn-tg-toggle:hover { text-decoration: underline; }
     .yhn-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
@@ -17586,7 +17685,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.15';
+  const VERSION = '4.15.16';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
