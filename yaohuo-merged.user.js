@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.23
+// @version      4.15.24
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.23）
+ * 融合说明（4.15.24）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -73,6 +73,8 @@
  * - v4.15.23：底部导航高度调小（K88，条高 62->54px、选中
  *   底框 52->44px、图标 23->20px，字 11px 不变；底部留白/
  *   fab/右侧工具同步减小 8px，选中底框仍完整包住整项）。
+ * - v4.15.24：导航搜索页双亮修复（K89，isMore 不再含 isSearch；
+ *   我的发帖 type=pub 与我的收藏归「更多」，任一时刻最多一项亮）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -211,7 +213,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.23';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.24';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -17704,11 +17706,14 @@ ${endNoticeStyle}</style>
       (pathname.includes('/bbs/book_list.aspx') && action === 'new' && !!classid && classid !== '0');
     const isFav = pathname.includes('/bbs/favlist.aspx');
     const isInbox = pathname.includes('/bbs/messagelist.aspx');
-    const isMy = pathname.includes('/myfile.aspx') || pathname.includes('/bbs/book_re_my.aspx') ||
+    const isMy = isFav || pathname.includes('/myfile.aspx') || pathname.includes('/bbs/book_re_my.aspx') ||
       (pathname.includes('/bbs/userinfo.aspx') && !!uid && params.get('touserid') === uid);
     const isPost = pathname.includes('/wapindex.aspx');
-    const isSearch = pathname.includes('/bbs/book_list_search.aspx');
-    const isMore = isBoards || isInbox || isMy || isPost || isSearch;
+    // [融合版 K89] 搜索已是独立导航项，isMore 不再聚合 isSearch，
+    // 否则搜索页搜索+更多双亮；我的发帖(type=pub)入口在更多-我的，归更多。
+    const isMyPosts = pathname.includes('/bbs/book_list_search.aspx') && params.get('type') === 'pub';
+    const isSearch = pathname.includes('/bbs/book_list_search.aspx') && !isMyPosts;
+    const isMore = isBoards || isInbox || isMy || isPost || isMyPosts;
 
     const myPostsUrl = uid ? `/bbs/book_list_search.aspx?action=search&key=${encodeURIComponent(uid)}&type=pub` : '/myfile.aspx';
     const myRepliesUrl = uid ? `/bbs/book_re_my.aspx?action=class&touserid=${encodeURIComponent(uid)}` : '/myfile.aspx';
@@ -17989,7 +17994,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.23';
+  const VERSION = '4.15.24';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
