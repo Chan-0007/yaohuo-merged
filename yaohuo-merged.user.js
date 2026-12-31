@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.22
+// @version      4.15.23
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.22）
+ * 融合说明（4.15.23）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -70,6 +70,9 @@
  * - v4.15.22：导航选中底框完整包住整项（K87，项高 52px、
  *   内边距 5px 12px；原版移动端 media 曾把项高压回 30px
  *   致图标溢出底框，规则改锚定其后）。
+ * - v4.15.23：底部导航高度调小（K88，条高 62->54px、选中
+ *   底框 52->44px、图标 23->20px，字 11px 不变；底部留白/
+ *   fab/右侧工具同步减小 8px，选中底框仍完整包住整项）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -208,7 +211,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.22';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.23';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -12136,10 +12139,10 @@ ${endNoticeStyle}</style>
 
     /* 底部居中悬浮毛玻璃胶囊快捷导航 */
     body.yhn-has-bottomnav {
-      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+      padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important;
     }
     body.yhn-has-bottomnav .yhn-fab-group {
-      bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
     }
     .yhn-dock {
       position: fixed;
@@ -12269,7 +12272,7 @@ ${endNoticeStyle}</style>
     .yhn-dock-pop.is-open { display: flex; }
     #yh-next-app.yhn-dark .yhn-dock-pop { background: rgba(30, 34, 44, 0.55); border-color: rgba(255, 255, 255, 0.16); }
     @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .yhn-dock { background: rgba(255, 255, 255, 0.82); } #yh-next-app.yhn-dark .yhn-dock { background: rgba(30, 34, 44, 0.85); } .yhn-dock-pop { background: rgba(255, 255, 255, 0.92); } }
-    @media (max-width: 768px) { body.yhn-has-bottomnav .yhn-side-actions { bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important; } }
+    @media (max-width: 768px) { body.yhn-has-bottomnav .yhn-side-actions { bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; } }
 
     /* [融合版 K86] 底部导航胶囊图标风（仿参考图）: 悬浮大胶囊条、
        图标上文字下、选中浅蓝胶囊底+蓝字。只换视觉，路由/选中判定/
@@ -12277,7 +12280,7 @@ ${endNoticeStyle}</style>
     #yh-next-app .yhn-dock {
       width: min(560px, calc(100vw - 24px));
       max-width: calc(100vw - 24px);
-      height: 62px;
+      height: 54px;
       box-sizing: border-box;
       padding: 6px;
       gap: 2px;
@@ -12295,8 +12298,8 @@ ${endNoticeStyle}</style>
       min-width: 0 !important;
       flex-direction: column !important;
       gap: 2px !important;
-      height: 50px !important;
-      min-height: 50px !important;
+      height: 44px !important;
+      min-height: 44px !important;
       padding: 4px 2px !important;
       border-radius: 999px !important;
       font-size: 11px !important;
@@ -12305,7 +12308,7 @@ ${endNoticeStyle}</style>
     }
     #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item { color: #c9d1d9; }
     #yh-next-app .yhn-dock .yhn-dock-ico {
-      width: 23px; height: 23px; flex: 0 0 auto; display: block;
+      width: 20px; height: 20px; flex: 0 0 auto; display: block;
     }
     #yh-next-app .yhn-dock .yhn-dock-label { display: block; white-space: nowrap; }
     #yh-next-app .yhn-dock .yhn-dock-item.active {
@@ -12317,16 +12320,16 @@ ${endNoticeStyle}</style>
       background: rgba(88, 166, 255, 0.24);
       color: #6cb6ff;
     }
-    #yh-next-app .yhn-dock .yhn-dock-drop { flex: 1 1 0; min-width: 0; height: 50px; }
+    #yh-next-app .yhn-dock .yhn-dock-drop { flex: 1 1 0; min-width: 0; height: 44px; }
     #yh-next-app .yhn-dock .yhn-dock-drop .yhn-dock-item { width: 100%; }
     #yh-next-app .yhn-dock .yhn-dock-sep { display: none !important; }
     @media (max-width: 768px) {
       #yh-next-app .yhn-dock { gap: 2px; padding: 6px; }
       #yh-next-app .yhn-dock .yhn-dock-item {
-        height: 50px !important; min-height: 50px !important;
+        height: 44px !important; min-height: 44px !important;
         padding: 4px 2px !important; font-size: 11px !important;
       }
-      #yh-next-app .yhn-dock .yhn-dock-drop { height: 50px; }
+      #yh-next-app .yhn-dock .yhn-dock-drop { height: 44px; }
     }
     .yhn-dock-pop a {
       display: flex;
@@ -12414,13 +12417,13 @@ ${endNoticeStyle}</style>
       body.yhn-has-bottomnav.yhn-hide-origin-post .yhn-dock { display: flex !important; }
     }
 
-    /* [融合版 K87] 选中底框完整包住整项（图标+文字）: 必须位于
+    /* [融合版 K87/K88] 选中底框完整包住整项（图标+文字）: 必须位于
        原版移动端 dock media 块之后，否则项高被压回 30px。 */
     #yh-next-app .yhn-dock { padding: 5px 6px; }
     #yh-next-app .yhn-dock .yhn-dock-item {
       box-sizing: border-box !important;
-      height: 52px !important;
-      min-height: 52px !important;
+      height: 44px !important;
+      min-height: 44px !important;
       padding: 5px 12px !important;
       border-radius: 999px !important;
       font-size: 11px !important;
@@ -12435,14 +12438,14 @@ ${endNoticeStyle}</style>
       background: rgba(88, 166, 255, 0.24);
       color: #6cb6ff;
     }
-    #yh-next-app .yhn-dock .yhn-dock-drop { height: 52px; }
+    #yh-next-app .yhn-dock .yhn-dock-drop { height: 44px; }
     @media (max-width: 768px) {
       #yh-next-app .yhn-dock { padding: 5px 6px; }
       #yh-next-app .yhn-dock .yhn-dock-item {
-        height: 52px !important; min-height: 52px !important;
+        height: 44px !important; min-height: 44px !important;
         padding: 5px 12px !important; font-size: 11px !important;
       }
-      #yh-next-app .yhn-dock .yhn-dock-drop { height: 52px; }
+      #yh-next-app .yhn-dock .yhn-dock-drop { height: 44px; }
     }
 
     .yhn-fab-group {
@@ -17986,7 +17989,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.22';
+  const VERSION = '4.15.23';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
