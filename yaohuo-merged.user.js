@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.15.20
+// @version      4.15.21
 // @description  融合 Yaohuo Kit 1.11.15（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.15.20）
+ * 融合说明（4.15.21）
  * - 来源：Yaohuo Kit v1.11.15（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -65,6 +65,8 @@
  *   删除 K83 诊断按钮全部代码。
  * - v4.15.20：live 画面居中（K85，lp 图集 slide flex 居中、
  *   video max 约束+object-fit:contain，容器高度与按钮不变）。
+ * - v4.15.21：底部导航改悬浮胶囊图标风（K86，图标上文字下、
+ *   选中浅蓝胶囊底蓝字，五项与全部行为不变）。
  * - 复读机 +1 已接入 Kit 楼中楼/弹框/上下文抽屉（与 Next 共用开关，
  *   短按填入、长按发送）；其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
@@ -203,7 +205,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.20';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.15.21';
   const RAW_SCRIPT_URL = ''; // [融合版] 置空：上游以此为开关关闭更新菜单/检查/一键更新入口
   const FAB_LABEL = '⚙ Yaohuo Kit';
   const STORAGE_PREFIX = 'yaohuo-next-';
@@ -12131,10 +12133,10 @@ ${endNoticeStyle}</style>
 
     /* 底部居中悬浮毛玻璃胶囊快捷导航 */
     body.yhn-has-bottomnav {
-      padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+      padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
     }
     body.yhn-has-bottomnav .yhn-fab-group {
-      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(86px + env(safe-area-inset-bottom, 0px));
     }
     .yhn-dock {
       position: fixed;
@@ -12264,7 +12266,65 @@ ${endNoticeStyle}</style>
     .yhn-dock-pop.is-open { display: flex; }
     #yh-next-app.yhn-dark .yhn-dock-pop { background: rgba(30, 34, 44, 0.55); border-color: rgba(255, 255, 255, 0.16); }
     @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .yhn-dock { background: rgba(255, 255, 255, 0.82); } #yh-next-app.yhn-dark .yhn-dock { background: rgba(30, 34, 44, 0.85); } .yhn-dock-pop { background: rgba(255, 255, 255, 0.92); } }
-    @media (max-width: 768px) { body.yhn-has-bottomnav .yhn-side-actions { bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important; } }
+    @media (max-width: 768px) { body.yhn-has-bottomnav .yhn-side-actions { bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important; } }
+
+    /* [融合版 K86] 底部导航胶囊图标风（仿参考图）: 悬浮大胶囊条、
+       图标上文字下、选中浅蓝胶囊底+蓝字。只换视觉，路由/选中判定/
+       开关/层级(100020)不变；毛玻璃恒开，@supports 降级在 K57。 */
+    #yh-next-app .yhn-dock {
+      width: min(560px, calc(100vw - 24px));
+      max-width: calc(100vw - 24px);
+      height: 62px;
+      box-sizing: border-box;
+      padding: 6px;
+      gap: 2px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      border-radius: 999px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    }
+    #yh-next-app.yhn-dark .yhn-dock {
+      border-color: rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    #yh-next-app .yhn-dock .yhn-dock-item {
+      flex: 1 1 0 !important;
+      min-width: 0 !important;
+      flex-direction: column !important;
+      gap: 2px !important;
+      height: 50px !important;
+      min-height: 50px !important;
+      padding: 4px 2px !important;
+      border-radius: 999px !important;
+      font-size: 11px !important;
+      line-height: 1.15 !important;
+      color: #3f4756;
+    }
+    #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item { color: #c9d1d9; }
+    #yh-next-app .yhn-dock .yhn-dock-ico {
+      width: 23px; height: 23px; flex: 0 0 auto; display: block;
+    }
+    #yh-next-app .yhn-dock .yhn-dock-label { display: block; white-space: nowrap; }
+    #yh-next-app .yhn-dock .yhn-dock-item.active {
+      background: rgba(37, 99, 235, 0.13);
+      color: #2563eb;
+      font-weight: 600;
+    }
+    #yh-next-app.yhn-dark .yhn-dock .yhn-dock-item.active {
+      background: rgba(88, 166, 255, 0.24);
+      color: #6cb6ff;
+    }
+    #yh-next-app .yhn-dock .yhn-dock-drop { flex: 1 1 0; min-width: 0; height: 50px; }
+    #yh-next-app .yhn-dock .yhn-dock-drop .yhn-dock-item { width: 100%; }
+    #yh-next-app .yhn-dock .yhn-dock-sep { display: none !important; }
+    @media (max-width: 768px) {
+      #yh-next-app .yhn-dock { gap: 2px; padding: 6px; }
+      #yh-next-app .yhn-dock .yhn-dock-item {
+        height: 50px !important; min-height: 50px !important;
+        padding: 4px 2px !important; font-size: 11px !important;
+      }
+      #yh-next-app .yhn-dock .yhn-dock-drop { height: 50px; }
+    }
     .yhn-dock-pop a {
       display: flex;
       align-items: center;
@@ -17628,17 +17688,17 @@ ${endNoticeStyle}</style>
       <a href="/bbs/book_list_rank.aspx">风云榜</a>
     `;
     bottomNavBar.innerHTML = `
-      <a class="yhn-dock-item${isHome ? ' active' : ''}" href="/">首页</a>
-      <a class="yhn-dock-item${isNew ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new">新帖</a>
-      <a class="yhn-dock-item${isHot ? ' active' : ''}" href="/bbs/book_list.aspx?action=hot&classid=0&days=1">热门</a>
+      <a class="yhn-dock-item${isHome ? ' active' : ''}" href="/"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 1.8s.9 2.8-.7 5.2C11.4 9.2 10 10.4 10 12.4a2.6 2.6 0 0 0 5.2 0c0-1-.5-1.9-.5-1.9s2.6 1.4 2.6 4.5A5.2 5.2 0 0 1 6.9 15C6.9 8.4 12 6.3 13.5 1.8z"/></svg><span class="yhn-dock-label">首页</span></a>
+      <a class="yhn-dock-item${isNew ? ' active' : ''}" href="/bbs/book_list.aspx?gettotal=2026&action=new"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><span class="yhn-dock-label">新帖</span></a>
+      <a class="yhn-dock-item${isHot ? ' active' : ''}" href="/bbs/book_list.aspx?action=hot&classid=0&days=1"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg><span class="yhn-dock-label">热门</span></a>
       <span class="yhn-dock-drop yhn-dock-pc-only">
-        <button type="button" class="yhn-dock-item${isBoards ? ' active' : ''}" data-dock-toggle="boards" aria-expanded="false">板块 ▴</button>
+        <button type="button" class="yhn-dock-item${isBoards ? ' active' : ''}" data-dock-toggle="boards" aria-expanded="false"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="yhn-dock-label">板块</span></button>
         <div class="yhn-dock-pop" data-dock-menu="boards">${boardsHtml}</div>
       </span>
       <span class="yhn-dock-sep yhn-dock-pc-only"></span>
-      <a class="yhn-dock-item yhn-dock-pc-only yhn-dock-inbox-item${isInbox ? ' active' : ''}" href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1">信箱</a>
+      <a class="yhn-dock-item yhn-dock-pc-only yhn-dock-inbox-item${isInbox ? ' active' : ''}" href="/bbs/messagelist.aspx?types=0" data-dock-inbox="1"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg><span class="yhn-dock-label">信箱</span></a>
       <span class="yhn-dock-drop yhn-dock-pc-only">
-        <button type="button" class="yhn-dock-item${isMy ? ' active' : ''}" data-dock-toggle="mine" aria-expanded="false">我的 ▴</button>
+        <button type="button" class="yhn-dock-item${isMy ? ' active' : ''}" data-dock-toggle="mine" aria-expanded="false"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg><span class="yhn-dock-label">我的</span></button>
         <div class="yhn-dock-pop" data-dock-menu="mine">
           <a href="/myfile.aspx">我的地盘</a>
           <a href="${escHtml(myPostsUrl)}">我的发帖</a>
@@ -17648,9 +17708,9 @@ ${endNoticeStyle}</style>
           <a href="/bbs/FriendList.aspx?friendtype=0">好友列表</a>
         </div>
       </span>
-      <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206">发帖</a>
-      <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-search="1" aria-label="搜索帖子" title="搜索帖子">搜索</button>
-      <button type="button" class="yhn-dock-item yhn-dock-mb-only yhn-dock-inbox-item${isMore ? ' active' : ''}${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-toggle="more" data-dock-inbox-badge="1" aria-expanded="false">更多 ▴</button>
+      <a class="yhn-dock-item yhn-dock-pc-only${isPost ? ' active' : ''}" href="/wapindex.aspx?classid=206"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="yhn-dock-label">发帖</span></a>
+      <button type="button" class="yhn-dock-item${isSearch ? ' active' : ''}" data-dock-search="1" aria-label="搜索帖子" title="搜索帖子"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="yhn-dock-label">搜索</span></button>
+      <button type="button" class="yhn-dock-item yhn-dock-mb-only yhn-dock-inbox-item${isMore ? ' active' : ''}${state.updateInfo && state.updateInfo.hasUpdate ? ' has-update' : ''}" data-dock-toggle="more" data-dock-inbox-badge="1" aria-expanded="false"><svg class="yhn-dock-ico" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg><span class="yhn-dock-label">更多</span></button>
     `;
 
     if (appRoot) {
@@ -17892,7 +17952,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.15.20';
+  const VERSION = '4.15.21';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -19335,7 +19395,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       box.append(
         switchRow('homeCardStyle', '首页卡片化显示', '首页/列表页与楼中楼同款主题'),
         switchRow('homeFullTitle', '首页标题显示完整', '默认开；补全被截断的帖子标题（串行间隔补全并缓存，防限流；候选标题与原标题对不上时不补全，防串帖）'),
-        switchRow('showTopNav', '底部悬浮导航栏', '默认关；打开后每个页面底部都显示毛玻璃快捷导航（首页/新帖/热门/搜索/更多，收藏在「更多-我的」里叫「我的收藏」），含帖子弹窗与独立页'),
+        switchRow('showTopNav', '底部悬浮导航栏', '默认关；打开后每个页面底部都显示悬浮胶囊图标导航（毛玻璃底，首页/新帖/热门/搜索/更多，收藏在「更多-我的」里叫「我的收藏」），含帖子弹窗与独立页'),
         choiceRow('openMode', '帖子打开方式', [['modal', '弹窗打开'], ['newTab', '新标签页'], ['default', '当前页']]),
         switchRow('newTabOpenActive', '新标签打开后立即切换过去', '仅「新标签页」方式生效'),
         choiceRow('commentDisplayType', '默认回复展示方式',
