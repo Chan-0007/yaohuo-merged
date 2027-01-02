@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.16.2
+// @version      4.16.3
 // @description  融合 Yaohuo Kit 1.11.16（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.16.2）
+ * 融合说明（4.16.3）
  * - 来源：Yaohuo Kit v1.11.16（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -86,6 +86,10 @@
  * - v4.16.2：首页空档真根因修复（K95，已读标签 span 隔在卡片与
  *   原生 <br> 之间挡住 K94 清理，br 行盒约 33px 撑出空档；标签
  *   移进卡片、br 清除，行间间距统一 8px）。
+ * - v4.16.3：资产栏经验/回复显示今日增量（K96，本地基线：今日
+ *   首次见到数据时记基线，增量=当前-基线，删回复/扣经验自动对应
+ *   减少、负值如实显示；妖晶 +N 为服务端流水今日收入合计，口径
+ *   不同保持原样）。
  * - 其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
  */
@@ -223,7 +227,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.2';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.3';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -10225,7 +10229,7 @@ ${parts.scriptsHtml || ''}
         <div class="yhn-row">
           <div>
             <div>首页顶部个人资产与经验条</div>
-            <div class="yhn-row-desc">在首页 Logo 右侧显示等级进度条、妖晶、帖子、回复与信箱，支持实时刷新</div>
+            <div class="yhn-row-desc">在首页 Logo 右侧显示等级进度条、妖晶、帖子、回复与信箱，支持实时刷新。经验/回复的今日 +N 为本地基线（当日首次打开时记基线，此前增量算不到；删回复/扣经验会对应减少），妖晶 +N 为今日收入合计</div>
           </div>
           ${sw('enableHomeAssetBar', c.enableHomeAssetBar !== false)}
         </div>
@@ -22369,6 +22373,8 @@ ${endNoticeStyle}</style>
       align-self: center;
     }
     .yhn-hd-delta.is-pos { background: rgba(16, 185, 129, 0.13); color: #059669; }
+    .yhn-hd-delta.is-neg { background: rgba(239, 68, 68, 0.13); color: #dc2626; }
+    html.yh-theme-dark .yhn-hd-delta.is-neg { background: rgba(239, 68, 68, 0.18); color: #f87171; }
 
     /* 妖晶收支明细 & 升级估算：PC 悬浮卡片 & 移动端底部抽屉 */
     .yhn-hbp {
@@ -23174,6 +23180,56 @@ ${endNoticeStyle}</style>
     document.body.appendChild(mask);
   }
 
+  /* [融合版 K96] 经验/回复今日增量: 服务端无今日字段(myfile 只有
+     总量), 用本地基线。基线按账号+Asia/Shanghai 自然日存, 当日
+     首次见到有效数据时建立(此前增量算不到); 增量=当前-基线, 删
+     回复/扣经验使当前下降时自动对应减少, 负值如实显示不钳 0。
+     解析失败(无数字)返回 null: 不显示、不写基线。写前重读且只在
+     当日该项缺失时写, 多标签页不互相覆盖。妖晶 +N 是 banklist
+     流水今日收入合计(只加不减), 口径不同, 不动。 */
+  function yhnShanghaiToday() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    } catch (_) {
+      const n = new Date();
+      return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+    }
+  }
+  function yhnDailyDelta(kind, rawVal) {
+    const digits = String(rawVal == null ? '' : rawVal).replace(/[^0-9]/g, '');
+    if (!digits) return null;
+    const cur = Number(digits);
+    if (!Number.isFinite(cur)) return null;
+    const key = 'yhn_daily_base_' + ((state.user && state.user.uid) || 'me');
+    const today = yhnShanghaiToday();
+    const read = () => {
+      try {
+        const o = JSON.parse(localStorage.getItem(key) || 'null');
+        return (o && typeof o === 'object') ? o : null;
+      } catch (_) { return null; }
+    };
+    let rec = read();
+    if (rec && rec.date === today && Number.isFinite(Number(rec[kind])) && rec[kind] != null) {
+      return cur - Number(rec[kind]);
+    }
+    // 建立/补齐当日基线: 写前重读, 已有当日该项则用已有的, 不覆盖
+    rec = read();
+    if (rec && rec.date === today && rec[kind] != null && Number.isFinite(Number(rec[kind]))) {
+      return cur - Number(rec[kind]);
+    }
+    const next = (rec && rec.date === today) ? { ...rec } : { date: today };
+    next[kind] = cur;
+    try { localStorage.setItem(key, JSON.stringify(next)); } catch (_) {}
+    return 0;
+  }
+  function yhnDailyDeltaHtml(kind, rawVal, label) {
+    const d = yhnDailyDelta(kind, rawVal);
+    if (d === null) return '';
+    const cls = d > 0 ? 'is-pos' : (d < 0 ? 'is-neg' : '');
+    const txt = (d >= 0 ? '+' : '-') + Math.abs(d).toLocaleString();
+    return `<span class="yhn-hd-delta ${cls}" title="今日${label}增量（本地基线，删回复/扣经验会对应减少）">${txt}</span>`;
+  }
+
   function renderHomeAssetBarEl(data) {
     const box = document.getElementById('yhn-home-asset');
     if (!box || !data) return;
@@ -23185,6 +23241,8 @@ ${endNoticeStyle}</style>
     const deltaHtml = todayInNum !== null
       ? `<span class="yhn-hd-delta ${todayInNum > 0 ? 'is-pos' : ''}">+${todayInNum.toLocaleString()}</span>`
       : '';
+    const expDeltaHtml = yhnDailyDeltaHtml('exp', data.expText, '经验');
+    const repDeltaHtml = yhnDailyDeltaHtml('replies', data.replies && data.replies.val, '回复');
     const bankTitle = bank
       ? `今日收入 +${todayInNum.toLocaleString()} 妖晶｜本月净入 ${bank.monthNet || '+0'}（悬停/点击看明细）`
       : '查看妖晶明细';
@@ -23200,7 +23258,7 @@ ${endNoticeStyle}</style>
       <div class="yhn-hd-top">
         <div class="yhn-hd-exp-wrap" data-hd-exp="1" title="悬停/点击查看升级倒计时估算">
           <span class="yhn-hd-lv">${escHtml(data.levelText)}</span>
-          <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b></span>
+          <span class="yhn-hd-exp">经验<b>${escHtml(data.expText)}</b>${expDeltaHtml}</span>
           <div class="yhn-hd-bar"><div class="yhn-hd-fill" style="width:${Number(data.expPctNum) || 0}%"></div></div>
           <span class="yhn-hd-pct">${escHtml(data.expPct)}</span>
         </div>
@@ -23212,7 +23270,7 @@ ${endNoticeStyle}</style>
         <a class="yhn-hd-m is-accent" data-hd-bank="1" href="${escHtml(data.yaojingHref)}" title="${escHtml(bankTitle)}"><span class="yhn-hd-k">妖晶</span><span class="yhn-hd-v">${escHtml(data.yaojing)}</span>${deltaHtml}</a>
         <a class="yhn-hd-m" href="${escHtml(data.rmbHref)}" title="我的RMB / 充值"><span class="yhn-hd-k">RMB</span><span class="yhn-hd-v">${escHtml(data.rmb)}</span></a>
         <a class="yhn-hd-m" href="${escHtml(data.posts.href)}" title="我的发帖"><span class="yhn-hd-k">帖子</span><span class="yhn-hd-v">${escHtml(data.posts.val)}</span></a>
-        <a class="yhn-hd-m" href="${escHtml(data.replies.href)}" title="我的回帖"><span class="yhn-hd-k">回复</span><span class="yhn-hd-v">${escHtml(data.replies.val)}</span></a>
+        <a class="yhn-hd-m" href="${escHtml(data.replies.href)}" title="我的回帖"><span class="yhn-hd-k">回复</span><span class="yhn-hd-v">${escHtml(data.replies.val)}</span>${repDeltaHtml}</a>
         <a class="yhn-hd-m ${data.inboxUnread > 0 ? 'is-unread' : ''}" data-hd-inbox="1" href="${escHtml(data.inbox.href)}" title="站内信箱"><span class="yhn-hd-k">信箱</span><span class="yhn-hd-v">${escHtml(data.inbox.val)}</span></a>
       </div>
     `;
@@ -25267,7 +25325,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.16.2';
+  const VERSION = '4.16.3';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
