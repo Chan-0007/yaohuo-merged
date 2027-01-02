@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.16.3
-// @description  融合 Yaohuo Kit 1.11.16（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
+// @version      4.16.4
+// @description  融合 Yaohuo Kit 1.11.16（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签、快捷回复、楼层+1复读）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
 // @match        *://*.yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.16.3）
+ * 融合说明（4.16.4）
  * - 来源：Yaohuo Kit v1.11.16（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -90,6 +90,10 @@
  *   首次见到数据时记基线，增量=当前-基线，删回复/扣经验自动对应
  *   减少、负值如实显示；妖晶 +N 为服务端流水今日收入合计，口径
  *   不同保持原样）。
+ * - v4.16.4：Next 快捷回复/复读机整套删除只留 Kit 一套（K97/
+ *   U33，功能对象/注册/API/K7 接入全移除）；默认通知楼主与快捷
+ *   回复随机表情改默认关（存量一次性迁移关）；楼层 +1 去复制
+ *   按钮、短按填入回复框长按发送；快捷回复末尾 + 号自定义。
  * - 其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
  */
@@ -227,7 +231,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.3';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.4';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -361,7 +365,8 @@
       enableQuickReply: true,
       quickReplyPosition: 'replyBox', // replyBox | postBottom | both [融合版 K90] 只留回复框上方一份
       quickReplyInstantSend: false, // [融合版 K90] 短按填充、长按发送（手势见 K93）
-      quickReplyRandomEmoji: true,
+      quickReplyRandomEmoji: false, // [融合版 K97] 默认关（用户要求）
+      _defaults4164: true, // [融合版 K97] 新装已是关，标记随配置保存防迁移误关手动开启
       quickReplyAutoSort: true,
       voteAutoPreview: false,
       voteAutoSort: true,
@@ -394,6 +399,11 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         const merged = Object.assign(def, parsed);
+        if (!parsed._defaults4164) { // [融合版 K97] 存量一次性关随机表情，之后手动开不再被关
+          merged.quickReplyRandomEmoji = false;
+          merged._defaults4164 = true;
+          try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(merged)); } catch (e) {}
+        }
         // [融合版 v4.14.5] 首页标题显示完整默认开：存量一次性打开
         if (!merged._defaults4145) {
           merged._defaults4145 = true;
@@ -2478,110 +2488,6 @@
     return `<span class="${cls}"${title}>${escHtml(text)}</span>`;
   }
 
-  // [融合版] Next 复读机接入 Kit 楼中楼：每楼 +1，内容转换/开关/自动发送与 Next 共用
-  function nextRepeaterApi() {
-    const w = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-    return (w.__yhx && w.__yhx.repeater) || null;
-  }
-  function canRepeatFloor(c) {
-    if (!state.user.isLogin || !c) return false;
-    if (state.user.uid && c.uid && String(state.user.uid) === String(c.uid)) return false;
-    if (state.user.username && c.username && state.user.username === c.username) return false;
-    const api = nextRepeaterApi();
-    return !api || api.isOn();
-  }
-  function repeatBtnHtml(c, cls) {
-    if (!canRepeatFloor(c)) return '';
-    const api = nextRepeaterApi();
-    const tip = '复读这条回复（短按填进回复框，长按自动发送）';
-    return `<span class="${cls} yhn-plus" data-repeat-floor="${c.floor}" title="${tip}">+1</span>`;
-  }
-  let repeatBusy = false;
-  document.addEventListener('pointerdown', (e) => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-repeat-floor]') : null;
-    if (!t) return;
-    const floor = Number(t.dataset.repeatFloor);
-    window.__yhnRepeatLong = false;
-    window.__yhnRepeatX = e.clientX || 0;
-    window.__yhnRepeatY = e.clientY || 0;
-    clearTimeout(window.__yhnRepeatTimer);
-    window.__yhnRepeatTimer = setTimeout(() => {
-      window.__yhnRepeatLong = true;
-      repeatFloorInKit(floor, true);
-    }, 500);
-  }, true);
-  document.addEventListener('pointermove', (e) => {
-    if (Math.abs((e.clientX || 0) - (window.__yhnRepeatX || 0)) > 12
-      || Math.abs((e.clientY || 0) - (window.__yhnRepeatY || 0)) > 12) {
-      clearTimeout(window.__yhnRepeatTimer);
-    }
-  }, true);
-  ['pointerup','pointerleave','pointercancel'].forEach((ev) =>
-    document.addEventListener(ev, () => clearTimeout(window.__yhnRepeatTimer), true));
-  document.addEventListener('contextmenu', (e) => {
-    if (e.target && e.target.closest && e.target.closest('[data-repeat-floor]')) e.preventDefault();
-  }, true);
-  async function repeatFloorInKit(floor, forceSend) {
-    const found = state.post.replyList.find((r) => r.floor === floor);
-    if (!found) return showToast('未找到该楼层内容', 'warning');
-    const api = nextRepeaterApi();
-    if (!api) return showToast('复读机未就绪，请稍后再试', 'warning');
-    if (!api.isOn()) return showToast('复读机已在妖火·Next 面板中关闭', 'warning');
-    if (repeatBusy) return showToast('正在复读上一条，请稍候', 'info');
-    const ubb = api.htmlToUbb(found.hideCallUserReplyContent || found.reply_content || '');
-    if (!ubb) return showToast('这条回复没有可复制的内容', 'warning');
-    if (!state.post.actions.replyForm) return showToast('未找到回复框（可能未登录或帖子已关闭回复）', 'warning');
-    repeatBusy = true;
-    try {
-      // 复读是发一条新回复，不是回复该楼：清掉已选的回复目标，避免带上 reply/touserid
-      if (state.replyTarget) {
-        state.replyTarget = null;
-        renderPostDetail();
-      }
-      if (!state.isStandalone) mountNativeReplyIframe();
-      scrollToAndFocusReplyBox();
-      const ta = await waitKitReplyTextarea(8000);
-      if (!ta) return showToast('回复框还没加载好，请稍后再点 +1', 'warning');
-      api.fillReply(ta, ubb);
-      if (forceSend !== true) {
-        showToast(`已复制 #${floor} 楼到回复框（${ubb.length} 字）`, 'success');
-        return;
-      }
-      await sleep(150);
-      const doc = ta.ownerDocument || document;
-      const scope = doc.querySelector('#replyActions') || ta.closest('form') || doc;
-      const btn = scope.querySelector('.reply-submit-btn')
-        || scope.querySelector('button[type="submit"]')
-        || scope.querySelector('input[type="submit"]')
-        || scope.querySelector('.reply-sendmsg2');
-      if (btn && !btn.disabled) {
-        btn.click();
-        showToast(`已复读 #${floor} 楼并发送`, 'success');
-      } else {
-        showToast('已填入回复框，但没找到发送按钮，请手动提交', 'warning');
-      }
-    } finally {
-      repeatBusy = false;
-    }
-  }
-  async function waitKitReplyTextarea(timeoutMs) {
-    const sels = 'textarea.retextarea, textarea.reply-textarea, textarea[data-ubb="reply"], textarea[name="content"], textarea';
-    const t0 = Date.now();
-    while (Date.now() - t0 < timeoutMs) {
-      let ta = null;
-      if (state.isStandalone) {
-        ta = modalOverlay.querySelector('#yhn-native-reply-mount ' + sels.split(', ').join(', #yhn-native-reply-mount '));
-      } else {
-        if (!state.replyIframeEl) mountNativeReplyIframe();
-        const doc = state.replyIframeEl && state.replyIframeEl.contentDocument;
-        if (doc && doc.querySelector('form[name="f"]')) ta = doc.querySelector(sels);
-      }
-      if (ta) return ta;
-      await sleep(150);
-    }
-    return null;
-  }
-
   function renderCommentNode(c, colorMap) {
     return renderComment(c, null, colorMap);
   }
@@ -2635,13 +2541,13 @@
     const plus1Done = state.plus1SentKeys.has(plus1Key);
     // 「收」按钮暂时隐藏，保留底层逻辑以便后续需要时恢复
     const stealBtnHtml = '';
-    const copyFloorBtnHtml = `<span class="yhn-tool yhn-copy-floor-btn" data-copy-floor="${c.floor}" title="复制该楼纯文本">复制</span>`;
-    const mbCopyFloorBtnHtml = `<span class="yhn-mb-act yhn-copy-floor-btn" data-copy-floor="${c.floor}">复制</span>`;
+    const copyFloorBtnHtml = ''; // [融合版 K97] 复制按钮去除，+1 短按填入代替
+    const mbCopyFloorBtnHtml = ''; // [融合版 K97] 复制按钮去除（移动端）
     const plus1BtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
+      ? `<button type="button" class="yhn-plus1-btn ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '短按填入回复框，长按直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
     const dupPlus1BtnHtml = repeatCheck.ok
-      ? `<button type="button" class="yhn-plus1-btn in-dup ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
+      ? `<button type="button" class="yhn-plus1-btn in-dup ${plus1Done ? 'is-done' : ''}" data-plus1-key="${escHtml(plus1Key)}" data-plus1-floor="${c.floor}" ${plus1Done ? 'disabled' : ''} title="${plus1Done ? '已复读发送' : '短按填入回复框，长按直接发送同样回复'}">${plus1Done ? `${QR_ICON_CHECK}<span>已+1</span>` : '+1'}</button>`
       : '';
     let dupBarHtml = '';
     if (!collapsed && dupItems.length) {
@@ -2671,7 +2577,7 @@
                   <a class="yhn-username" href="${d.uid ? '/bbs/userinfo.aspx?touserid=' + escHtml(d.uid) : 'javascript:void(0)'}" target="_blank">${escHtml(d.username)}</a>
                   ${renderReplyDateHtml(d.date)}
                   <span class="yhn-floor">#${d.floor}</span>
-                  ${repeatBtnHtml(d, 'yhn-tool')}${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -2696,7 +2602,7 @@
             ${state.config.pinOwnReplies !== false && isSelfReplyNode(c) ? `<span class="yhn-badge mine">我的回复</span>` : ''}
             ${c.isDup ? `<span class="yhn-badge dup">DUP</span>` : ''}
             ${replyToTagHtml}
-            ${c.userLevel ? `<span class="yhn-author-meta">- ${escHtml(c.userLevel)} -</span>` : ''} ${renderReplyDateHtml(c.date)}${c.meatReward ? ` <span class="yhn-meat-reward" style="color:#e67e22;font-size:12px;font-weight:600">赏金+${escHtml(c.meatReward)}</span>` : ''} ${repeatBtnHtml(c, 'yhn-mb-act')}
+            ${c.userLevel ? `<span class="yhn-author-meta">- ${escHtml(c.userLevel)} -</span>` : ''} ${renderReplyDateHtml(c.date)}${c.meatReward ? ` <span class="yhn-meat-reward" style="color:#e67e22;font-size:12px;font-weight:600">赏金+${escHtml(c.meatReward)}</span>` : ''}
             ${renderUserTagsHtml(tagKey, c.username)}
           </div>
           <div class="yhn-author-right">
@@ -2705,7 +2611,7 @@
               ${copyFloorBtnHtml}
               ${stealBtnHtml}
               ${plus1BtnHtml}
-              ${repeatBtnHtml(c, 'yhn-tool')}${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
+              ${state.user.isLogin ? `<span class="yhn-tool" data-reply-floor="${c.floor}">回复</span>` : ''}
             </div>
             <span class="yhn-floor">${isNewUnreadFloor ? `<span class="yhn-floor-new-pill">新</span>` : ''}#${c.floor}</span>
           </div>
@@ -2780,7 +2686,7 @@
                 <span class="yhn-username ${r.isOp ? 'is-op' : ''}">${escHtml(r.username)}</span>
                 ${r.isOp ? `<span class="yhn-badge op">楼主</span>` : ''}
                 ${renderReplyDateHtml(r.date)}
-                <span class="yhn-floor yhn-clickable" data-jump-floor="${r.floor}" title="跳转到此楼">#${r.floor}</span>${repeatBtnHtml(r, 'yhn-tool')}
+                <span class="yhn-floor yhn-clickable" data-jump-floor="${r.floor}" title="跳转到此楼">#${r.floor}</span>
               </div>
               <div class="yhn-html-body">${r.reply_content}</div>
             </div>
@@ -2828,7 +2734,7 @@
                   <span class="yhn-eat-word">${escHtml(word)}</span>
                   ${renderReplyDateHtml(d.date)}
                   <span class="yhn-floor">#${d.floor}</span>
-                  ${repeatBtnHtml(d, 'yhn-tool')}${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
+                  ${state.user.isLogin ? `<span class="yhn-tool yhn-dup-reply" data-reply-floor="${d.floor}">回复</span>` : ''}
                 </div>
               `;
             }).join('')}
@@ -4061,6 +3967,51 @@
     }
   }
 
+  // [融合版 K97] +1 短按：该楼内容填入回复框不发送（聚焦/光标末尾
+  // 由 fillQuickReplyIntoEditor 统一处理，移动端不弹键盘露出回复按钮）
+  function fillPlus1IntoEditor(key, floorNum) {
+    if (!key || state.plus1SentKeys.has(key)) return;
+    const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
+    if (!target) return;
+    const payload = extractRepeatablePayload(target);
+    if (!payload.ok) { showToast('该楼层内容不支持 +1 复读', 'error'); return; }
+    if (fillQuickReplyIntoEditor(payload.ubb)) {
+      showToast(`已把 #${floorNum} 楼填入回复框，长按 +1 可直接发送`, 'success');
+    }
+  }
+  // [融合版 K97] +1 长按发送：500ms 触发，移动>12px 取消，吞后续 click，抑长按菜单
+  if (!window.__yhnPlus1LongPressBound) {
+    window.__yhnPlus1LongPressBound = true;
+    let plus1PressTimer = null;
+    document.addEventListener('contextmenu', (e) => {
+      if (e.target.closest && e.target.closest('[data-plus1-key]')) e.preventDefault();
+    }, true);
+    document.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest ? e.target.closest('[data-plus1-key]') : null;
+      if (!btn || btn.disabled) return;
+      const sx = e.clientX || 0;
+      const sy = e.clientY || 0;
+      clearTimeout(plus1PressTimer);
+      const onMove = (ev) => {
+        if (Math.abs((ev.clientX || 0) - sx) > 12 || Math.abs((ev.clientY || 0) - sy) > 12) cleanup();
+      };
+      const cleanup = () => {
+        clearTimeout(plus1PressTimer);
+        document.removeEventListener('pointermove', onMove, true);
+        document.removeEventListener('pointerup', cleanup, true);
+        document.removeEventListener('pointercancel', cleanup, true);
+      };
+      document.addEventListener('pointermove', onMove, true);
+      document.addEventListener('pointerup', cleanup, true);
+      document.addEventListener('pointercancel', cleanup, true);
+      plus1PressTimer = setTimeout(() => {
+        cleanup();
+        btn.dataset.yhnPlus1LongPressed = '1';
+        handlePlus1Click(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor), btn);
+      }, 500);
+    }, true);
+  }
+
   async function handlePlus1Click(key, floorNum, originBtn = null) {
     if (!key || state.plus1SentKeys.has(key)) return;
     const target = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
@@ -4484,18 +4435,19 @@
       const thumbAttr = item.thumb ? ` data-qr-thumb="${escHtml(item.thumb)}"` : '';
       return `<button type="button" class="yhn-qr-chip is-emoji-chip" data-qr-idx="${idx}"${thumbAttr} title="短按填入表情，长按直接发送"><span>${label}</span></button>`;
     };
-    const textChipsHtml = textEntries.map(renderTextChip).join('');
+    const textChipsHtml = textEntries.map(renderTextChip).join('')
+      + `<button type="button" class="yhn-qr-chip yhn-qr-add-chip" data-qr-gear="${placement}" title="自定义快捷回复（添加/删除）"><span>+</span></button>`; // [融合版 K97] 末尾 + 号自定义
     const emojiChipsHtml = emojiEntries.map(renderEmojiChip).join('');
     const isMbExpanded = !!(state.qrMobileExpandedByPos && state.qrMobileExpandedByPos[placement]);
 
-    const textRowHtml = textEntries.length ? `
+    const textRowHtml = `
       <div class="yhn-qr-group-row">
         <span class="yhn-qr-group-label">文字</span>
         <div class="yhn-qr-track-wrap">
           <div class="yhn-qr-track" data-qr-track="text">${textChipsHtml}</div>
         </div>
       </div>
-    ` : '';
+    `;
 
     const emojiRowHtml = emojiEntries.length ? `
       <div class="yhn-qr-group-row is-emoji-group">
@@ -13213,7 +13165,7 @@ ${endNoticeStyle}</style>
         return;
       }
 
-      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-open-merged-settings],[data-jump-reply-area],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-copy-floor],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-filter-unread],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-repeat-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
+      const btn = target.closest('[data-close-modal],[data-modal-back],[data-deck-switch],[data-deck-close],[data-deck-prev],[data-deck-sheet],[data-deck-sheet-close],[data-exit-standalone],[data-open-newtab],[data-open-save],[data-open-merged-settings],[data-jump-reply-area],[data-refresh-post],[data-scroll-top],[data-toggle-sticky],[data-focus-reply],[data-toggle-fav],[data-copy-link],[data-load-more],[data-load-all],[data-set-dt],[data-toggle-dt-menu],[data-toggle-sort-desc],[data-toggle-only-op],[data-filter-uid],[data-filter-unread],[data-clear-comment-filter],[data-toggle-collapse],[data-toggle-dup],[data-toggle-group-dup],[data-toggle-eat-card],[data-toggle-eat-meat-cfg],[data-hide-floor],[data-context-floor],[data-reply-floor],[data-plus1-key],[data-steal-floor],[data-qr-idx],[data-qr-gear],[data-qr-mb-toggle],[data-qr-add],[data-qr-del],[data-qr-move],[data-qr-edit],[data-qr-reset],[data-qr-done],[data-qr-toggle-cfg],[data-qr-set-pos],[data-qr-open-emoji],[data-qr-rm-pool],[data-qr-clear-pool],[data-clear-reply-target],[data-close-relation],[data-jump-floor],[data-jump-new-replies],[data-jump-input],[data-toggle-jump-pop],[data-jump-reply],[data-dismiss-kfc],[data-scroll-kfc],[data-add-tag-key],[data-del-tag-key],[data-vote-preview],[data-vote-sort],[data-vote-submit]');
       if (!btn) {
         modalOverlay.querySelectorAll('.yhn-dt-menu').forEach((m) => { m.style.display = 'none'; });
         // 移动端/触屏点击楼层头部或楼层号时，切换展开该楼操作项（避免常驻占两行）
@@ -13261,7 +13213,8 @@ ${endNoticeStyle}</style>
       }
       if (btn.dataset.plus1Key) {
         stopEvent(e);
-        handlePlus1Click(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor), btn);
+        if (btn.dataset.yhnPlus1LongPressed === '1') { btn.dataset.yhnPlus1LongPressed = ''; return; } // [融合版 K97] 长按已发送，吞掉随后的 click
+        fillPlus1IntoEditor(btn.dataset.plus1Key, Number(btn.dataset.plus1Floor)); // [融合版 K97] 短按只填入不发送
         return;
       }
       if (btn.dataset.stealFloor) {
@@ -13542,28 +13495,6 @@ ${endNoticeStyle}</style>
         }
       };
 
-      if (btn.dataset.copyFloor) {
-        const floorNum = Number(btn.dataset.copyFloor) || 0;
-        const item = state.post && state.post.byFloor ? state.post.byFloor.get(floorNum) : null;
-        const commentEl = btn.closest('.yhn-comment');
-        let txt = '';
-        if (commentEl) {
-          const bodyEl = commentEl.querySelector('.yhn-comment-main > .yhn-html-wrap .yhn-html-body');
-          if (bodyEl) {
-            const clone = bodyEl.cloneNode(true);
-            clone.querySelectorAll('.yhn-code-copy, .reply-quote, blockquote, .yhn-img-badge').forEach((n) => n.remove());
-            txt = (clone.innerText || clone.textContent || '').replace(/\u200B/g, '').trim();
-          }
-        }
-        if (!txt && item) {
-          const tmp = document.createElement('div');
-          tmp.innerHTML = item.hideCallUserReplyContent || item.reply_content || '';
-          txt = (tmp.innerText || tmp.textContent || '').replace(/\u200B/g, '').trim();
-        }
-        if (!txt) return showToast('该楼层暂无可复制文字', 'warning');
-        copyTextSafe(txt).then(() => showToast(`已复制 #${floorNum} 楼内容`, 'success'));
-        return;
-      }
       if (btn.dataset.toggleSortDesc) {
         state.config.commentSortDesc = !state.config.commentSortDesc;
         saveConfig(state.config);
@@ -13699,11 +13630,6 @@ ${endNoticeStyle}</style>
         const val = inp ? inp.value : '';
         closeJumpPopover();
         return jumpToFloor(val);
-      }
-      if (btn.dataset.repeatFloor) {
-        if (window.__yhnRepeatLong) { window.__yhnRepeatLong = false; return; }
-        repeatFloorInKit(Number(btn.dataset.repeatFloor), false);
-        return;
       }
       if (btn.dataset.replyFloor) {
         const f = Number(btn.dataset.replyFloor);
@@ -17802,9 +17728,6 @@ ${endNoticeStyle}</style>
       border-top: 1px solid var(--yhn-border); background: var(--yhn-card-alt); font-size: 13px;
     }
     .yhn-tool, .yhn-tool:hover, .yhn-tool:visited, .yhn-tool:focus, .yhn-toolbar a, .yhn-toolbar a:hover { text-decoration: none !important; }
-    .yhn-plus { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 16px; padding: 0 6px !important; border: 1px solid var(--yhn-primary); border-radius: 999px; color: var(--yhn-primary) !important; font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; vertical-align: middle; }
-    .yhn-plus:hover { background: var(--yhn-primary); color: #fff !important; }
-    body.yhx-repeater-off [data-repeat-floor] { display: none !important; }
     .yhn-tool { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; padding: 4px 8px; border-radius: 6px; color: var(--yhn-text-sub); text-decoration: none !important; user-select: none; transition: background 0.15s, color 0.15s; }
     .yhn-tool-ico { width: 15px; height: 15px; flex-shrink: 0; display: block; }
     .yhn-tool:hover { background: var(--yhn-border); color: var(--yhn-text); }
@@ -18363,6 +18286,7 @@ ${endNoticeStyle}</style>
       line-height: 1.5;
     }
     /* iOS 纯白全圆角微浮胶囊（文字与表情完全平等） */
+    .yhn-qr-add-chip { border-style: dashed !important; font-weight: 700; } /* [融合版 K97] + 号自定义 */
     .yhn-qr-chip {
       display: inline-flex;
       align-items: center;
@@ -25317,7 +25241,7 @@ ${endNoticeStyle}</style>
 
   /* ============================================================
      第二部分：妖火·Next v3.2.1（MIT，作者 yaohuo@39874）
-     悬浮预览 / 名片 / 表情 / UBB / 吃肉 / 屏蔽 / 复读机等
+     悬浮预览 / 名片 / 表情 / UBB / 吃肉 / 屏蔽等
      ============================================================ */
   try {
 (function () {
@@ -25325,7 +25249,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.16.3';
+  const VERSION = '4.16.4';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
@@ -25479,6 +25403,13 @@ ${endNoticeStyle}</style>
         merged.options._defaults4160 = true;
         merged.features.quickReply = false; // [融合版 U31] 改用 Kit 快捷回复
         merged.features.repeater = false; // [融合版 U31] 改用 Kit +1
+        Store.set('config', merged);
+      }
+      if (!merged.options._defaults4164) { // [融合版 U33] 存量一次性：通知楼主关、删 Next 快捷回复/复读机残键，之后手动开通知不再被关
+        merged.options._defaults4164 = true;
+        merged.features.notifyFloor = false;
+        delete merged.features.quickReply;
+        delete merged.features.repeater;
         Store.set('config', merged);
       }
       return merged;
@@ -26801,9 +26732,9 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
         switchRow('takeOverInbox', '点击信箱时以弹框查看'),
         switchRow('enableReadMarks', '未读/已读标记', '默认开；未读帖子在底部导航「更多-我的」里，已读云同步串行限速+60秒冷却+限流熔断'),
         switchRow('enableReadFloorProgress', '已读楼层进度（+N 新回复）', '默认关；本机记录上次看到的楼层，显示 +N 与直达新楼'),
-        switchRow('enableQuickReply', 'Kit 快捷回复', '默认开；短按填入回复框、长按直接发送（Next 绿色快捷回复已删除，只留这一套）'),
-        switchRow('enablePlus1', '楼层 +1 复读', '默认开；每楼 +1 直接发送同样回复（Next 复读机已停用）'),
-        switchRow('quickReplyRandomEmoji', '快捷回复随机表情', '默认开；文字快捷回复发送/填入时自动拼一个随机表情'),
+        switchRow('enableQuickReply', 'Kit 快捷回复', '默认开；短按填入回复框、长按直接发送，末尾 + 号可自定义添加/删除（只留这一套）'),
+        switchRow('enablePlus1', '楼层 +1 复读', '默认开；每楼 +1 短按填入回复框、长按直接发送同样回复'),
+        switchRow('quickReplyRandomEmoji', '快捷回复随机表情', '默认关；打开后文字快捷回复发送/填入时自动拼一个随机表情'),
         switchRow('quickReplyAutoSort', '快捷回复自动排序', '默认开；按使用频率排序'),
         switchRow('enableHomeAssetBar', '首页个人资产栏', '默认开；首页 Logo 旁显示等级/妖晶等资产'),
         switchRow('enableHomeWorkbench', '首页双栏工作台', '默认开；首页右侧热门/未读/我回/足迹双栏'),
@@ -29948,149 +29879,6 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
       .replace(/^\n+/, '')
       .replace(/\n+$/, '');
   }
-  const repeater = {
-    id: 'repeater',
-    name: '回复复读机',
-    group: '浏览增强',
-    order: 20,
-    defaultEnabled: true,
-    icon: ICON.copy,
-    desc: '每条回复右侧加一个「+1」，把对方的内容（文字、图片、链接）转成 UBB 填进回复框：短按只填入不发送，长按自动发送。原生页与 Kit 楼中楼/弹框里都生效。',
-    options: [
-    ],
-    _observer: null,
-    _myName: null,
-    status() {
-      const n = $$('[data-yhx-plus], [data-repeat-floor]').length;
-      return n ? '已在 ' + n + ' 条回复上挂好按钮' : '等待楼层出现…';
-    },
-    init() {
-      this.scan();
-      this.watch();
-    },
-    destroy() {
-      if (this._observer) { this._observer.disconnect(); this._observer = null; }
-      $$('[data-yhx-plus]').forEach((b) => b.remove());
-      this._myName = null;
-    },
-    floors() {
-      const list = $$('.forum-post');
-      if (list.length) return list;
-      const legacy = $$('.list-reply');
-      if (legacy.length) return legacy;
-      return $$('.subtitle2, .subtitle').map((el) => el.parentElement).filter(Boolean);
-    },
-    isMainPost(post) {
-      if (post.classList.contains('forum-post') || post.classList.contains('list-reply')) return false;
-      return !!post.querySelector('.bbscontent, .title, .admin-actions.has-reward');
-    },
-    authorOf(post) {
-      const el = post.querySelector('.user-name a, .user-name, .user-nick, .floor-name, .renick a, .renickid');
-      return el ? (el.textContent || '').replace(/\s+/g, '').slice(0, 40) : '';
-    },
-    myName() {
-      if (this._myName !== null) return this._myName;
-      const own = this.floors().find((p) => p.querySelector('.delete-myfloor'));
-      this._myName = own ? this.authorOf(own) : '';
-      return this._myName;
-    },
-    isOwnFloor(post, mine) {
-      if (post.querySelector('.delete-myfloor')) return true;
-      return !!mine && !!this.authorOf(post) && this.authorOf(post) === mine;
-    },
-    actionHost(post) {
-      return post.querySelector('.operate')
-        || post.querySelector('.subtitle2 .admin-actions')
-        || post.querySelector('.subtitle2')
-        || post.querySelector('.subtitle')
-        || post.querySelector('.post-header')
-        || (post.classList.contains('list-reply') ? post : null)
-        || null;
-    },
-    scan() {
-      const posts = this.floors();
-      if (!posts.length) return;
-      this._myName = null;
-      const mine = this.myName();
-      posts.forEach((post) => {
-        if (post.querySelector('[data-yhx-plus]')) return;
-        if (this.isMainPost(post)) return;
-        if (this.isOwnFloor(post, mine)) return;
-        const host = this.actionHost(post);
-        if (!host) return;
-        const btn = h('a', {
-          class: 'yhx-plus', href: 'javascript:;',
-          'data-yhx-plus': '1', role: 'button', tabindex: '0',
-          text: '+1', title: '复读这条回复（短按填进回复框，长按自动发送）',
-          onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (btn.dataset.long) { delete btn.dataset.long; return; } this.repeat(post, false); },
-          onpointerdown: (e) => { delete btn.dataset.long; btn._px = e.clientX || 0; btn._py = e.clientY || 0; clearTimeout(btn._pt); btn._pt = setTimeout(() => { btn.dataset.long = '1'; this.repeat(post, true); }, 500); },
-          onpointermove: (e) => { if (Math.abs((e.clientX || 0) - (btn._px || 0)) > 12 || Math.abs((e.clientY || 0) - (btn._py || 0)) > 12) clearTimeout(btn._pt); },
-          onpointerup: () => clearTimeout(btn._pt),
-          onpointerleave: () => clearTimeout(btn._pt),
-          onpointercancel: () => clearTimeout(btn._pt),
-          oncontextmenu: (e) => e.preventDefault(),
-          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); this.repeat(post); } },
-        });
-        host.appendChild(btn);
-        host.classList.add('yhx-plus-host');
-      });
-    },
-    watch() {
-      if (this._observer) return;
-      this._observer = new MutationObserver(debounce(() => this.scan(), 200));
-      this._observer.observe(document.body, { childList: true, subtree: true });
-    },
-    repeat(post, forceSend) {
-      const src = post.querySelector('.post-content, .bbscontent, .retext, .recontent');
-      const ubb = tidyUbb(src ? domToUbb(src) : '');
-      if (!ubb) { UI.toast('这条回复没有可复制的内容', 'error'); return; }
-      const ta = this.findTextarea();
-      if (!ta) { UI.toast('没找到回复框，先点一下「回复」展开', 'error'); return; }
-      ta.value = ubb;
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.dispatchEvent(new Event('change', { bubbles: true }));
-      ta.focus();
-      try { ta.setSelectionRange(ubb.length, ubb.length); } catch (_) {}
-      try { ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {}
-      if (forceSend !== true) {
-        UI.toast('已复制到回复框（' + ubb.length + ' 字）', 'ok');
-        return;
-      }
-      setTimeout(() => {
-        if (this.send(ta)) UI.toast('已复读并发送', 'ok');
-        else UI.toast('已填入，但没找到发送按钮，请手动提交', 'error');
-      }, 150);
-    },
-    findTextarea() {
-      const sels = [
-        'textarea.retextarea',
-        'textarea.reply-textarea',
-        'textarea[data-ubb="reply"]',
-        '#replyActions textarea',
-        'textarea[name="content"]',
-      ];
-      for (const sel of sels) {
-        const el = $(sel);
-        if (el && el.offsetParent !== null) return el;
-      }
-      for (const sel of sels) {
-        const el = $(sel);
-        if (el) return el;
-      }
-      return null;
-    },
-    send(ta) {
-      const scope = $('#replyActions') || ta.closest('form') || document;
-      const btn = scope.querySelector('.reply-submit-btn')
-        || scope.querySelector('button[type="submit"]')
-        || scope.querySelector('input[type="submit"]')
-        || scope.querySelector('.reply-sendmsg2');
-      if (btn && !btn.disabled) { btn.click(); return true; }
-      const form = ta.closest('form');
-      if (form) { form.submit(); return true; }
-      return false;
-    },
-  };
   const scrollNav = {
     id: 'scrollNav',
     name: '一键到顶 / 到底',
@@ -30475,7 +30263,6 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
   };
   Registry.register(customReward);
   Registry.register(pasteUpload);
-  Registry.register(repeater);
   Registry.register(scrollNav);
   Registry.register(topicPreview);
   Registry.register(userCard);
@@ -31337,9 +31124,9 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     name: '回复默认通知楼主',
     group: '编辑器增强',
     order: 26,
-    defaultEnabled: true,
+    defaultEnabled: false,
     icon: ICON.notify,
-    desc: '回复时自动勾选「通知楼主」（默认开）；肉贴（派币帖）自动跳过通知、不勾选，手动勾选后以手动为准。',
+    desc: '回复时自动勾选「通知楼主」（默认关）；打开后肉贴（派币帖）自动跳过通知、不勾选，手动勾选后以手动为准。',
     _obs: null,
     _timer: null,
     _manual: new WeakSet(),
@@ -31450,361 +31237,7 @@ html.yh-theme-dark .yhx-ae-reset{background:#26282c;border-color:#3f434a;color:#
     },
   };
   Registry.register(notifyFloor);
-  const QUICK_REPLY_DEFAULT = [
-    { t: '感谢分享', b: '感谢分享' },
-    { t: '+30', b: '+30' },
-    { t: '已阅', b: '已阅' },
-  ];
-  const quickReply = {
-    id: 'quickReply',
-    name: '快捷回复',
-    group: '编辑器增强',
-    order: 27,
-    defaultEnabled: true,
-    icon: ICON.chat,
-    desc: '回复模块下方单独加一排常用回复语：短按只填入回复框不发送，长按直接回复发送；回复语支持自定义（标题+正文）。',
-    _obs: null,
-    phrases() {
-      const v = Store.get('quickReplyPhrases', null);
-      if (Array.isArray(v) && v.length) {
-        return v.filter((x) => x && typeof x === 'object').map((x) => ({ t: String(x.t || ''), b: String(x.b || '') }));
-      }
-      return QUICK_REPLY_DEFAULT.map((x) => ({ t: x.t, b: x.b }));
-    },
-    savePhrases(list) { Store.set('quickReplyPhrases', list); },
-    active() { return $$('.ubb-box').length > 0; },
-    init() {
-      this.mount();
-      this._obs = new MutationObserver(debounce(() => this.mount(), 250));
-      this._obs.observe(document.body, { childList: true, subtree: true });
-      if (this._timer) clearInterval(this._timer);
-      this._timer = setInterval(() => this.mount(), 1000);
-    },
-    destroy() {
-      if (this._obs) { this._obs.disconnect(); this._obs = null; }
-      if (this._timer) { clearInterval(this._timer); this._timer = null; }
-      $$('.yhx-qr').forEach((el) => el.remove());
-    },
-    status() {
-      const n = this.phrases().length;
-      return $$('.yhx-qr').length ? (n + ' 条回复语已就位') : '当前页面无回帖框';
-    },
-    mount() {
-      return; // [融合版 U31] Next 快捷回复已删除，改用 Kit 自带（短按填充/长按发送）
-      if (!Registry.isOn(this.id)) return;
-      if (window.top !== window.self) return;
-      if (document.querySelector('.yhx-qr-chip[data-pressing="1"]')) return;
-      const sig = JSON.stringify(this.phrases());
-      const _bars = $$('.yhx-qr');
-      if (_bars.length > 1) _bars.forEach((el) => el.remove());
-      else _bars.forEach((el) => { if (!el.getClientRects().length) el.remove(); });
-      let anchor = document.querySelector('#yh-next-app .yhn-reply-box');
-      if (!anchor) {
-        const boxes = $$('.ubb-box');
-        const box = boxes.find((el) => el.getClientRects().length) || boxes[0];
-        if (box) {
-          const submitBtn = (box.closest('form') || document).querySelector('input.reply-submit-btn');
-          anchor = submitBtn ? (submitBtn.closest('div') || submitBtn.parentElement) : (box.closest('.centered-container') || box.parentElement);
-        }
-      }
-      if (!anchor || !anchor.parentElement) return;
-      const holder = anchor.parentElement;
-      let bar = holder.querySelector(':scope > .yhx-qr');
-      if (bar && bar.getAttribute('data-sig') === sig) {
-        if (bar.previousElementSibling !== anchor) anchor.after(bar);
-        return;
-      }
-      const fresh = this.buildBar();
-      fresh.setAttribute('data-sig', sig);
-      if (bar) bar.replaceWith(fresh);
-      else anchor.after(fresh);
-    },
-    buildBar() {
-      const bar = h('div', { class: 'yhx-qr' });
-      this.phrases().forEach((p) => {
-        const label = p.t || p.b;
-        if (!label) return;
-        const chip = h('button', {
-          class: 'yhx-qr-chip', type: 'button', text: label, title: p.b || label,
-        });
-        let pressTimer = null;
-        let longPressed = false;
-        let pressX = 0;
-        let pressY = 0;
-        const findBox = () => {
-          // U22: 弹窗回复框在 iframe 里，优先找它；独立页原生框被搬进
-          // #yh-next-app，只认可见的，绝不填被 hide-origin 藏起来的原版框
-          const frame = document.querySelector('#yh-next-app iframe.yhn-reply-iframe');
-          try {
-            const doc = frame && frame.contentDocument;
-            const inFrame = doc ? doc.querySelector('.ubb-box') : null;
-            if (inFrame) return inFrame;
-          } catch (_) {}
-          const cands = Array.from(document.querySelectorAll('#yh-next-app .ubb-box, .ubb-box'));
-          return cands.find((el) => el.closest('#yh-next-app') || el.getClientRects().length) || null;
-        };
-        const useWhenReady = (forceSend) => {
-          let tries = 0;
-          const tick = () => {
-            const boxEl = findBox();
-            if (boxEl && boxEl.querySelector('textarea')) { this.use(boxEl, p, forceSend); return; }
-            if (++tries < 30) setTimeout(tick, 100);
-          };
-          tick();
-        };
-        chip.addEventListener('contextmenu', (e) => e.preventDefault());
-        chip.addEventListener('pointerdown', (e) => {
-          chip.dataset.pressing = '1';
-          setTimeout(() => { delete chip.dataset.pressing; }, 1500);
-          longPressed = false;
-          pressX = e.clientX || 0;
-          pressY = e.clientY || 0;
-          clearTimeout(pressTimer);
-          pressTimer = setTimeout(() => {
-            longPressed = true;
-            useWhenReady(true);
-          }, 500);
-        });
-        chip.addEventListener('pointermove', (e) => {
-          if (Math.abs((e.clientX || 0) - pressX) > 12 || Math.abs((e.clientY || 0) - pressY) > 12) {
-            clearTimeout(pressTimer);
-          }
-        });
-        ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) =>
-          chip.addEventListener(ev, () => clearTimeout(pressTimer)));
-        chip.addEventListener('click', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          delete chip.dataset.pressing;
-          if (longPressed) { longPressed = false; return; }
-          useWhenReady(false);
-        });
-        bar.appendChild(chip);
-      });
-      bar.appendChild(h('button', {
-        class: 'yhx-qr-edit', type: 'button', title: '编辑回复语', 'aria-label': '编辑回复语',
-        html: ICON.pen,
-        onclick: (e) => { e.preventDefault(); e.stopPropagation(); this.edit(); },
-      }));
-      return bar;
-    },
-    use(box, p, forceSend) {
-      const ta = box.querySelector('textarea');
-      if (!ta) return;
-      const text = p.b || p.t || '';
-      ta.value = text;
-      const doc = ta.ownerDocument || document;
-      const win = doc.defaultView || window;
-      let rendered = false;
-      try {
-        const g = Registry.map.get('ubbPreview');
-        if (g && g.render && g._inst && g._inst.get(ta)) { g.render(ta, false); rendered = true; }
-      } catch (_) {}
-      if (!rendered) {
-        try {
-          const wys = box.querySelector('.ubb-wys');
-          if (wys && wys !== ta) {
-            wys.textContent = '';
-            String(text).split('\n').forEach((part, i) => {
-              if (i > 0) wys.appendChild(doc.createElement('br'));
-              if (part) wys.appendChild(doc.createTextNode(part));
-            });
-          }
-        } catch (_) {}
-      }
-      try { ta.dispatchEvent(new win.Event('input', { bubbles: true })); } catch (_) {}
-      try { ta.dispatchEvent(new win.Event('change', { bubbles: true })); } catch (_) {}
-      try { ta.focus(); } catch (_) {}
-      if (forceSend === false) return;
-      if (forceSend !== true && !Config.opt(this.id, 'autoSend', false)) return;
-      const form = ta.closest('form');
-      if (!form) return;
-      const btn = form.querySelector('input.reply-submit-btn')
-        || form.querySelector('button.reply-submit-btn')
-        || form.querySelector('button[type="submit"]')
-        || form.querySelector('input[type="submit"]');
-      if (btn) this.submit(form, btn);
-      else if (form.requestSubmit) form.requestSubmit();
-    },
-    _sending: false,
-    submit(form, btn) {
-      if (this._sending) return;
-      this._sending = true;
-      const self = this;
-      let fired = false;
-      let submitted = false;
-      const win = (form.ownerDocument && form.ownerDocument.defaultView) || window;
-      const origOpen = win.XMLHttpRequest.prototype.open;
-      const origFetch = win.fetch;
-      const onSubmit = () => { submitted = true; };
-      try { form.addEventListener('submit', onSubmit, true); } catch (_) {}
-      try {
-        win.XMLHttpRequest.prototype.open = function (...a) { fired = true; return origOpen.apply(this, a); };
-        win.fetch = function (...a) { fired = true; return origFetch.apply(this, a); };
-      } catch (_) {}
-      try { btn.click(); } catch (_) {}
-      setTimeout(() => {
-        try { win.XMLHttpRequest.prototype.open = origOpen; win.fetch = origFetch; } catch (_) {}
-        try { form.removeEventListener('submit', onSubmit, true); } catch (_) {}
-        self._sending = false;
-        if (fired || submitted) return;
-        try {
-          const ev = new win.Event('submit', { bubbles: true, cancelable: true });
-          if (form.dispatchEvent(ev)) form.submit();
-        } catch (_) {
-          try { form.submit(); } catch (__) {}
-        }
-      }, 400);
-    },
-    edit() {
-      const self = this;
-      const close = () => {
-        document.removeEventListener('keydown', onKey);
-        mask.classList.remove('is-open');
-        setTimeout(() => mask.remove(), 260);
-        self.mount();
-      };
-      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
-      const rows = h('div', { class: 'yhx-qr-rows' });
-      const renderRows = () => {
-        const cur = self.phrases();
-        rows.textContent = '';
-        if (!cur.length) {
-          rows.appendChild(h('div', { class: 'yhx-qr-empty', text: '还没有回复语，在下面添加一条' }));
-        }
-        cur.forEach((p, idx) => {
-          const rowEl = h('div', { class: 'yhx-qr-row', dataset: { idx: String(idx) } },
-            h('div', { class: 'yhx-qr-drag', title: '拖动排序', html: ICON.drag }),
-            h('div', { class: 'yhx-qr-rowmain' },
-              h('div', { class: 'yhx-qr-rowtitle', text: p.t || p.b }),
-              h('div', { class: 'yhx-qr-rowbody', text: p.b }),
-            ),
-            h('button', {
-              class: 'yhx-iconbtn', type: 'button', title: '编辑', 'aria-label': '编辑',
-              html: ICON.pen,
-              onclick: () => {
-                const now = self.phrases();
-                const item = now[idx];
-                if (!item) return;
-                titleInput.value = item.t || item.b || '';
-                bodyInput.value = item.b || item.t || '';
-                bodyDirty = true;
-                editingIdx = idx;
-                saveBtn.textContent = '保存修改';
-                cancelBtn.hidden = false;
-                titleInput.focus();
-              },
-            }),
-            h('button', {
-              class: 'yhx-iconbtn', type: 'button', title: '删除', 'aria-label': '删除',
-              html: ICON.trash,
-              onclick: () => {
-                const now = self.phrases();
-                const item = now[idx];
-                const label = (item && (item.t || item.b)) || '';
-                if (!window.confirm('确定删除快捷回复「' + label + '」？')) return;
-                now.splice(idx, 1);
-                self.savePhrases(now);
-                if (editingIdx === idx) resetForm();
-                else if (editingIdx > idx) editingIdx -= 1;
-                renderRows();
-              },
-            }),
-          );
-          rowEl.querySelector('.yhx-qr-drag').addEventListener('pointerdown', (e) => startDrag(rowEl, e));
-          rows.appendChild(rowEl);
-        });
-      };
-      const startDrag = (rowEl, e) => {
-        if (e.button !== undefined && e.button !== 0) return;
-        e.preventDefault();
-        const box = rows;
-        rowEl.classList.add('is-dragging');
-        const onMove = (ev) => {
-          if (ev.cancelable) ev.preventDefault();
-          const at = document.elementFromPoint(ev.clientX, ev.clientY);
-          const over = at ? at.closest('.yhx-qr-row') : null;
-          if (!over || over === rowEl || over.parentElement !== box) return;
-          const r = over.getBoundingClientRect();
-          const before = ev.clientY < r.top + r.height / 2;
-          box.insertBefore(rowEl, before ? over : over.nextSibling);
-        };
-        const finish = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', finish);
-          window.removeEventListener('pointercancel', finish);
-          rowEl.classList.remove('is-dragging');
-          const order = [...box.querySelectorAll('.yhx-qr-row')].map((r) => Number(r.getAttribute('data-idx')));
-          const cur = self.phrases();
-          const next = order.map((i) => cur[i]).filter(Boolean);
-          if (next.length === cur.length) self.savePhrases(next);
-          renderRows();
-        };
-        window.addEventListener('pointermove', onMove, { passive: false });
-        window.addEventListener('pointerup', finish);
-        window.addEventListener('pointercancel', finish);
-      };
-      const titleInput = h('input', { type: 'text', class: 'yhx-editinput', placeholder: '标题（如：感谢分享）', maxlength: '60' });
-      const bodyInput = h('textarea', { class: 'yhx-editinput yhx-qr-bodyinput', placeholder: '正文（默认与标题相同，可单独修改，支持 UBB）', rows: '3' });
-      let bodyDirty = false;
-      let editingIdx = -1;
-      titleInput.addEventListener('input', () => {
-        if (!bodyDirty) bodyInput.value = titleInput.value;
-      });
-      bodyInput.addEventListener('input', () => { bodyDirty = true; });
-      const cancelBtn = h('button', { class: 'yhx-btn', type: 'button', text: '取消编辑', hidden: 'hidden', onclick: () => resetForm() });
-      const saveBtn = h('button', { class: 'yhx-btn primary', type: 'button', text: '添加', onclick: () => commit() });
-      const resetForm = () => {
-        titleInput.value = '';
-        bodyInput.value = '';
-        bodyDirty = false;
-        editingIdx = -1;
-        saveBtn.textContent = '添加';
-        cancelBtn.hidden = true;
-      };
-      const commit = () => {
-        const t = titleInput.value.trim();
-        const b = bodyInput.value.trim();
-        if (!t && !b) { UI.toast('请先填写标题或正文', 'error'); titleInput.focus(); return; }
-        const now = self.phrases();
-        const item = { t: t || b, b: b || t };
-        if (editingIdx >= 0 && editingIdx < now.length) {
-          now[editingIdx] = item;
-          UI.toast('已保存修改', 'ok');
-        } else {
-          now.push(item);
-        }
-        self.savePhrases(now);
-        resetForm();
-        renderRows();
-        titleInput.focus();
-      };
-      const sheet = h('div', { class: 'yhx-sheet yhx-editdlg', role: 'dialog', 'aria-modal': 'true' },
-        h('div', { class: 'yhx-hd' },
-          h('div', { class: 'yhx-hd-title', html: ICON.chat + '<span>编辑快捷回复</span>' }),
-          h('div', { class: 'yhx-grow' }),
-          h('button', { class: 'yhx-iconbtn', type: 'button', 'aria-label': '关闭', html: ICON.close, onclick: () => close() }),
-        ),
-        h('div', { class: 'yhx-editbody' },
-          rows,
-          h('label', { class: 'yhx-field-row' }, h('span', { class: 'yhx-field-label', text: '标题' }), titleInput),
-          h('label', { class: 'yhx-field-row' }, h('span', { class: 'yhx-field-label', text: '正文' }), bodyInput),
-          h('div', { class: 'yhx-editft' },
-            cancelBtn,
-            saveBtn,
-          ),
-        ),
-      );
-      const mask = h('div', { class: 'yhx-mask', hidden: 'hidden' }, sheet);
-      mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
-      document.addEventListener('keydown', onKey);
-      renderRows();
-      UI.root.appendChild(mask);
-      mask.hidden = false;
-      requestAnimationFrame(() => mask.classList.add('is-open'));
-      setTimeout(() => titleInput.focus(), 260);
-    },
-  };
-  Registry.register(quickReply);
+  // [融合版 U33] Next 快捷回复已整套删除，快捷回复只留 Kit 自带。
   const EMOJI_LEGACY = {
     tenor: { name: 'Tenor', api: 'https://tenor.googleapis.com/v2/search?q={q}&key={key}&limit=24&media_filter=gif' },
     giphy: { name: 'Giphy', api: 'https://api.giphy.com/v1/gifs/search?q={q}&api_key={key}&limit=24&rating=pg' },
@@ -36371,44 +35804,8 @@ function yhBootImagePreview(__YH_HOST_WIN__) {
     uploader: Uploader,
     toast: (m, t) => UI.toast(m, t),
     previewClearCache: () => topicPreview.clearCache(),
-    quickReply: { mount: () => { const d = Registry.map.get('quickReply'); if (d) d.mount(); } },
     jumpReply: {
       isOn: () => Config.global('master', true) && Registry.isOn('jumpReply'),
-    },
-    repeater: {
-      isOn: () => false, // [融合版 U31] Next 复读机停用，改用 Kit +1
-      autoSend: () => Config.opt('repeater', 'autoSend', true),
-      htmlToUbb: (html) => {
-        const d = document.createElement('div');
-        d.innerHTML = html || '';
-        d.querySelectorAll('.reply-quote, .replay-other, .recolon, .yhn-dup-box, .yhx-plus, [data-repeat-floor]').forEach((el) => el.remove());
-        return tidyUbb(domToUbb(d));
-      },
-      fillReply: (ta, text) => {
-        if (!ta) return false;
-        const doc = ta.ownerDocument || document;
-        const win = doc.defaultView || window;
-        ta.value = text;
-        try {
-          const g = Registry.map.get('ubbPreview');
-          if (g && typeof g.render === 'function') g.render(ta, true);
-        } catch (_) {}
-        try {
-          const box = ta.closest ? ta.closest('.ubb-box') : null;
-          const wys = box ? box.querySelector('.ubb-wys') : null;
-          if (wys && wys !== ta) {
-            wys.textContent = '';
-            String(text).split('\n').forEach((part, i) => {
-              if (i > 0) wys.appendChild(doc.createElement('br'));
-              if (part) wys.appendChild(doc.createTextNode(part));
-            });
-          }
-        } catch (_) {}
-        try { ta.dispatchEvent(new win.Event('input', { bubbles: true })); } catch (_) {}
-        try { ta.dispatchEvent(new win.Event('change', { bubbles: true })); } catch (_) {}
-        try { ta.focus(); ta.setSelectionRange(text.length, text.length); } catch (_) {}
-        return true;
-      },
     },
   };
 })();
@@ -38384,17 +37781,14 @@ default080.png|[耍帅]
 
   /* ==================== 融合版胶水 ==================== */
   // 油猴菜单的「妖火融合版设置」由 Kit 侧注册，打开同一个统一面板
-  // 复读机开关同步：Next 面板里关掉复读机时，Kit 楼中楼的 +1 一并隐藏
+  // [融合版 v4.16.4] Next 快捷回复/复读机已整套删除，胶水只同步跳回复开关
   try {
     const w2 = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
     const syncRepeatBtns = () => {
       if (!document.body) return;
-      const on = !!(w2.__yhx && w2.__yhx.repeater && w2.__yhx.repeater.isOn());
-      document.body.classList.toggle('yhx-repeater-off', !on);
       const jumpOn = !!(w2.__yhx && w2.__yhx.jumpReply && w2.__yhx.jumpReply.isOn());
       document.body.classList.toggle('yhx-jumpreply-off', !jumpOn);
     };
-    setInterval(() => { try { if (w2.__yhx && w2.__yhx.quickReply) w2.__yhx.quickReply.mount(); } catch (_) {} }, 800);
     if (document.body) syncRepeatBtns();
     else document.addEventListener('DOMContentLoaded', syncRepeatBtns, { once: true });
     if (w2.__yhx && w2.__yhx.bus) {
