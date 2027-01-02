@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         妖火融合版（Yaohuo Kit + 妖火·Next + 表情面板）
 // @namespace    https://yaohuo.me/
-// @version      4.16.1
+// @version      4.16.2
 // @description  融合 Yaohuo Kit 1.11.16（弹框看帖、楼中楼嵌套、上下文抽屉、类TG多图宫格、重复回复折叠、一键保存帖子、站内信弹框、划词Base64、用户标签）与妖火·Next 3.2.1（用户修改版+防重复发送）（帖子悬浮预览、用户名片、自定义/搜索/收藏表情、UBB实时渲染、自动吃肉、关键词屏蔽、回复复读机、快捷回复、粘贴/音频上传、自定义打赏等）。「插件设置」按钮在原生页与楼中楼/弹框两种模式下都显示，打开同一个统一设置面板（也可 Alt + ,）。另整合妖火表情面板 v1.0.0（百度/QQ/微博/抖音/哔哩哔哩五标签共748个表情，emojiall图源，插入[img]并写进站点「最近」）。
 // @author       juxiag (Yaohuo Kit) + yaohuo@39874 (妖火·Next) + Doubao (表情面板)
 // @match        *://yaohuo.me/*
@@ -26,7 +26,7 @@
 // @license      GPL-3.0
 // ==/UserScript==
 /*
- * 融合说明（4.16.1）
+ * 融合说明（4.16.2）
  * - 来源：Yaohuo Kit v1.11.16（https://github.com/juxiag/yaohuo-kit，GPL-3.0）
  *         妖火·Next v3.2.1（用户修改版，MIT）
  *         妖火表情面板 v1.0.0（Doubao，用户提供；百度/QQ/微博/抖音/哔哩哔哩
@@ -83,6 +83,9 @@
  *   烟花/工作台/资产栏默认开、各有独立开关；开帖预取保留 4 页。
  * - v4.16.1：首页帖子卡片间距统一（K94，清行间残留 <br> 空行盒，
  *   margin 统一 4px 8px）；帖子列表标题 14->16px、meta 12->13px。
+ * - v4.16.2：首页空档真根因修复（K95，已读标签 span 隔在卡片与
+ *   原生 <br> 之间挡住 K94 清理，br 行盒约 33px 撑出空档；标签
+ *   移进卡片、br 清除，行间间距统一 8px）。
  * - 其余 Next 楼层类功能（自动加载回复等）仍作用于原生
  *   页面 DOM，Kit 视图里生效的是 Kit 功能 + Next 的编辑器类功能。
  */
@@ -220,7 +223,7 @@
     Origin: 5                  // 妖火原版（正序）
   };
 
-  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.1';
+  const SCRIPT_VERSION = (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) || '4.16.2';
   const IS_UNREAD_LIST_PAGE = (() => {
     try {
       return location.pathname.toLowerCase().includes('/bbs/book_list.aspx') &&
@@ -1765,7 +1768,12 @@
         if (/\d+回\/\d+阅/.test(tail.map((n) => n.textContent || '').join(''))) {
           tail.forEach((n) => wrap.appendChild(n));
         }
-        const br = wrap.nextSibling;
+        // [融合版 K95] 已读标签 span 隔在卡片与 br 之间: 先移进卡片再删 br
+        let br = wrap.nextSibling;
+        while (br && br.nodeType === 1 && br.classList
+          && (br.classList.contains('yhn-read-tag') || br.classList.contains('yhn-new-rep-badge'))) {
+          const tag = br; br = br.nextSibling; wrap.appendChild(tag);
+        }
         if (br && br.tagName === 'BR') br.remove();
       }
       a.classList.add('yhn-home-post-link');
@@ -1916,12 +1924,18 @@
         + '<span class="yhn-list-time">' + time + '</span></div>';
     });
     if (window.__yhnSetupSearch) window.__yhnSetupSearch();
-    // [融合版 K94] 清卡片行后残留 <br>/空白, 防行间空行盒忽大忽小
+    // [融合版 K94/K95] 清卡片行后残留 <br>/空白; 已读标签先移进卡片,
+    // 不让它挡住其后 br 的清理 (空档真根因, 见 K95)
     document.querySelectorAll('.yhn-home-row').forEach((row) => {
       let n = row.nextSibling;
-      while (n && ((n.nodeType === 3 && !(n.textContent || '').trim())
-        || (n.nodeType === 1 && n.tagName === 'BR'))) {
-        const t = n; n = n.nextSibling; t.remove();
+      while (n) {
+        if ((n.nodeType === 3 && !(n.textContent || '').trim())
+          || (n.nodeType === 1 && n.tagName === 'BR')) {
+          const t = n; n = n.nextSibling; t.remove();
+        } else if (n.nodeType === 1 && n.classList
+          && (n.classList.contains('yhn-read-tag') || n.classList.contains('yhn-new-rep-badge'))) {
+          const t = n; n = n.nextSibling; row.appendChild(t);
+        } else break;
       }
     });
     fillFullTitles();
@@ -15354,6 +15368,11 @@ ${endNoticeStyle}</style>
     #yhn-view-switch, .yhn-back-origin { display: none !important; }
     /* [融合版 K94] 行间残留换行不占高; 工作台左栏/右栏列表标题同步 16px */
     body.yhn-home-card .yhn-home-row + br { display: none !important; }
+    /* [融合版 K95] 已读标签隔在行与 br 之间时同样不占高; 卡片行强制块级 */
+    body.yhn-home-card .yhn-home-row { display: block !important; }
+    body.yhn-home-card .list > br { display: none !important; }
+    body.yhn-home-card .yhn-home-row + .yhn-read-tag + br,
+    body.yhn-home-card .yhn-home-row + .yhn-new-rep-badge + br { display: none !important; }
     body.yhn-home-card .yhn-hs-left > .list a { font-size: 16px !important; }
     body.yhn-home-card .yhn-r1-row { font-size: 16px !important; }
     body.yhn-home-card .yhn-list-title { font-size: 16px; line-height: 1.4; }
@@ -25248,7 +25267,7 @@ ${endNoticeStyle}</style>
   if (window.__yhxLoaded) return;
   window.__yhxLoaded = true;
   const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
-  const VERSION = '4.16.1';
+  const VERSION = '4.16.2';
   const NS = 'yhx';
   const Store = {
     prefix: 'yhx:v1:',
